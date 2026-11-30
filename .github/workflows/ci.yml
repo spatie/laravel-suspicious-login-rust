@@ -29,18 +29,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-python@v7
-        if: hashFiles('configure.py') != ''
-        with:
-          python-version: '3.11'
-      - name: Test template configurator
-        if: hashFiles('configure.py') != ''
-        run: python -m unittest discover -s tests -p 'test_configure.py' -v
-      - name: Configure template sample
-        if: hashFiles('configure.py') != ''
-        run: |
-          python configure.py --defaults --no-check
-          cargo generate-lockfile
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -50,22 +38,29 @@ jobs:
       - run: cargo package --locked --allow-dirty
 
   msrv:
-    name: MSRV / 1.89.0
+    name: MSRV / 1.99.0
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.89.0
-      - name: Configure template sample
-        if: hashFiles('configure.py') != ''
-        run: |
-          python3 configure.py --defaults --no-check
-          cargo generate-lockfile
+          toolchain: 1.99.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo +1.89.0 test --locked --all-targets --all-features
-      - run: cargo +1.89.0 test --locked --doc --all-features
+      - run: cargo +1.99.0 test --locked --all-targets --all-features
+      - run: cargo +1.99.0 test --locked --doc --all-features
+
+  drivers:
+    name: Driver / ${{ matrix.driver }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        driver: [sqlite, mysql, postgres]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked --lib --no-default-features --features ${{ matrix.driver }}
 
   audit:
     name: Security audit
@@ -74,11 +69,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - name: Configure template sample
-        if: hashFiles('configure.py') != ''
-        run: |
-          python3 configure.py --defaults --no-check
-          cargo generate-lockfile
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-audit --locked
       - run: cargo audit

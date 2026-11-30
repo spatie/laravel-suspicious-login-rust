@@ -1,56 +1,40 @@
-# {{description}}
+# Detect unusual logins and warn your users
 
-[![Latest version on crates.io](https://img.shields.io/crates/v/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
-[![Tests](https://img.shields.io/github/actions/workflow/status/{{owner}}/{{repository}}/ci.yml?branch=main&style=flat-square)](https://github.com/{{owner}}/{{repository}}/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md)
-[![Total downloads](https://img.shields.io/crates/d/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
+Private application package. Requires Rust 1.99+ and `laravel-rust =0.1.0`. Publication is disabled.
 
-<!--delete-->
----
-Use this template to create a Rust package:
-
-1. Press the "Use this template" button to create a new repository with this skeleton's contents.
-2. Run `python3 configure.py` (Windows: `py -3 configure.py`) to replace the placeholders and remove the template-only files.
-3. Have fun creating your package.
-
-Requires Python 3.11+ for configuration and [Rust](https://rustup.rs/) 1.89+ for the library. See [SKELETON.md](SKELETON.md) for template maintenance and non-interactive use.
-
----
-<!--/delete-->
-{{description}}
-
-## Support us
-
-[<img src="https://spatie.be/github-ad-image/{{repository}}.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/{{repository}})
-
-We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
-
-We highly appreciate you sending us a postcard from your hometown, mentioning which of our package(s) you are using. You'll find our address on [our contact page](https://spatie.be/about-us). We publish all received postcards on [our virtual postcard wall](https://spatie.be/open-source/postcards).
+Records successful and rejected credentials, compares browser/IP context with trusted history, and sends configurable warning mail through the framework. It never blocks authentication or contacts geolocation, reputation or account APIs.
 
 ## Installation
 
-Requires Rust 1.89 or newer. Once the crate is published:
-
-```sh
-cargo add {{crate_name}}
-```
-
-Before publication, use a path dependency from a neighboring application:
+Use a private Git revision or local path dependency. SQLite is the default driver; select `mysql` or `postgres` with `default-features = false` for those applications.
 
 ```toml
 [dependencies]
-{{crate_name}} = { path = "../{{repository}}" }
+spatie-suspicious-login = { path = "../laravel-suspicious-login-rust" }
 ```
 
 ## Usage
 
-```rust
-use {{crate_import}}::greet;
+Register the provider and browser-cookie middleware once:
 
-assert_eq!(greet("Freek"), "Hello, Freek!");
+```rust
+use spatie_suspicious_login::{DeviceCookie, SuspiciousLogin};
+
+let app = laravel::Application::configure()
+    .with_providers(|providers| {
+        providers.add(SuspiciousLogin::default());
+    })
+    .with_middleware(|middleware, _| {
+        middleware.web(|web| { web.append(DeviceCookie); });
+    });
+# let _ = app;
 ```
 
-See the [usage guide](https://github.com/{{owner}}/{{repository}}/blob/main/docs/usage.md).
+Implement `LoginUser` on your authenticated user, add the [database migration](docs/installation-and-setup.md), then call `SuspiciousLogin::attempt` or `SuspiciousLogin::login` from your login handlers. See the [usage guide](docs/usage.md) for handlers, warning configuration, trust and daily pruning.
+
+**Integration boundary:** framework 0.1.0 does not emit login/failed-login events or expose an after-login hook. These methods call the real session guard and dispatch package events through the framework. Direct `Auth` calls, remember-cookie restoration and API guards are not observed automatically. Every login entry point that needs monitoring must opt in.
+
+First successful context is familiar. A new browser scores 40, a new IP 30, and five rejected credentials within 15 minutes add 30. Medium starts at 40, high at 70. Medium/high logins warn without blocking and do not automatically become trusted. A cookie identifies a returning browser, not a physical device or its owner. There are no country or impossible-travel claims.
 
 ## Testing
 
@@ -59,27 +43,21 @@ cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 ```
 
-See [all quality checks](https://github.com/{{owner}}/{{repository}}/blob/main/docs/testing.md). The README and Markdown guides are tested by rustdoc, including setup on hidden `# ` lines.
+Tests exercise real framework HTTP requests, session auth, event listeners, SQLite persistence and mail fakes. No production data or real mail is needed. See [quality checks](docs/testing.md).
 
-## Changelog
+## Support us
 
-See [CHANGELOG.md](https://github.com/{{owner}}/{{repository}}/blob/main/CHANGELOG.md).
+You can support Spatie's work by [buying one of our products](https://spatie.be/open-source/support-us).
 
-## Contributing
+## Changelog and contributing
 
-See [CONTRIBUTING.md](https://github.com/{{owner}}/{{repository}}/blob/main/CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
-
-Using an AI coding agent? Load Apollo's [rust-best-practices skill](https://github.com/apollographql/skills/tree/main/skills/rust-best-practices) when writing or reviewing code in this package.
-
-## Security Vulnerabilities
-
-Report vulnerabilities privately using the instructions in [SECURITY.md](https://github.com/{{owner}}/{{repository}}/blob/main/SECURITY.md).
+See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Keep this repository private; publishing or deployment requires separate approval.
 
 ## Credits
 
-- [{{author_name}}](https://github.com/{{author_username}})
-- [All contributors](https://github.com/{{owner}}/{{repository}}/graphs/contributors)
+- [Freek Van der Herten](https://github.com/freekmurze)
+- [Spatie and contributors](https://github.com/spatie/laravel-suspicious-login)
 
 ## License
 
-The MIT License (MIT). See [LICENSE.md](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md).
+The MIT License. See [LICENSE.md](LICENSE.md).
