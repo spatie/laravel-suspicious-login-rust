@@ -11,7 +11,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 cargo doc --locked --no-deps --all-features
-cargo package --locked --allow-dirty
+bash scripts/check-package
 ```
 
 Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
@@ -43,4 +43,4 @@ cargo check --locked --lib --no-default-features --features mysql
 cargo check --locked --lib --no-default-features --features postgres
 ```
 
-Packaging is a local archive verification. It does not publish this private crate. Keep the README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.
+`scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. Normal registry packaging rewrites Git dependencies to crates.io, where package tools is not published; this check retains its pinned Git source. It publishes nothing. Keep the README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.

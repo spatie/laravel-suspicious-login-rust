@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# A registry .crate rewrites Git dependencies to crates.io, where package tools is not published.
+# Verify the Cargo-selected source archive without rewriting its pinned dependency source.
+root="$(pwd)"
+directory="$root/target/source-package"
+mkdir -p "$directory"
+cargo package --locked --allow-dirty --list | while IFS= read -r file; do
+    if [[ -f "$file" ]]; then printf '%s\n' "$file"; fi
+done > "$root/target/package-files.txt"
+tar -cf "$root/target/source-package.tar" -T "$root/target/package-files.txt"
+tar -xf "$root/target/source-package.tar" -C "$directory"
+CARGO_TARGET_DIR="$root/target" cargo test --manifest-path "$directory/Cargo.toml" --locked --all-targets --all-features
+CARGO_TARGET_DIR="$root/target" cargo test --manifest-path "$directory/Cargo.toml" --locked --doc --all-features

@@ -1,120 +1,124 @@
-use std::any::type_name;
+use std::future::Future;
 
-use laravel::auth::Authenticatable;
-use laravel::db::{self, AnyTransaction, FromRow, col, values};
+use laravel::db::{AnyTransaction, Builder, col};
+use laravel::model::{Model, model};
 
 use crate::LoginAttempt;
 
-/// Create the login history table from an application migration. Uses the selected DB driver.
+/// A native model selected at provider registration. Custom implementations can add fields,
+/// lifecycle hooks, table and connection options using `#[model]` as usual.
+pub trait AttemptModel: Model<Key = String> {
+    /// Insert through the native model create builder, including application hooks/defaults.
+    fn insert_attempt(attempt: &LoginAttempt)
+    -> impl Future<Output = laravel::Result<Self>> + Send;
+    /// Persist a block through the native model update, preserving lifecycle hooks.
+    fn mark_blocked(&mut self) -> impl Future<Output = laravel::Result<()>> + Send;
+    /// Return the native model query, preserving its connection and table.
+    fn attempts_query() -> Builder<Self>;
+    /// Read the observation from the model, including persisted blocked status.
+    fn attempt(&self) -> laravel::Result<LoginAttempt>;
+}
+
+/// Default native model. The indexed columns support history and pruning; the full record
+/// is serialized in `data`. Use a custom `AttemptModel` to add your own columns or connection.
+#[model(table = "suspicious_login_attempts")]
+pub struct AttemptRecord {
+    /// Attempt key.
+    pub id: String,
+    /// Account type.
+    pub user_type: String,
+    /// Account key if known.
+    pub user_id: Option<String>,
+    /// Non-secret login identifier.
+    pub identifier: Option<String>,
+    /// Whether authentication succeeded.
+    pub successful: bool,
+    /// Whether policy rejected the authenticated session.
+    pub blocked: bool,
+    /// Observation timestamp in Unix seconds; not a model-managed timestamp.
+    pub observed_at: i64,
+    /// Serialized observation.
+    pub data: String,
+}
+
+impl AttemptModel for AttemptRecord {
+    async fn insert_attempt(attempt: &LoginAttempt) -> laravel::Result<Self> {
+        Self::create()
+            .id(&attempt.id)
+            .user_type(&attempt.user_type)
+            .user_id(attempt.user_id.clone())
+            .identifier(attempt.identifier.clone())
+            .successful(attempt.successful)
+            .blocked(attempt.blocked)
+            .observed_at(attempt.created_at)
+            .data(serde_json::to_string(attempt)?)
+            .await
+    }
+    async fn mark_blocked(&mut self) -> laravel::Result<()> {
+        self.update().blocked(true).await?;
+        Ok(())
+    }
+    fn attempts_query() -> Builder<Self> {
+        Self::query()
+    }
+    fn attempt(&self) -> laravel::Result<LoginAttempt> {
+        let mut attempt: LoginAttempt = serde_json::from_str(&self.data)?;
+        attempt.blocked = self.blocked;
+        Ok(attempt)
+    }
+}
+
+/// Create the default history schema from an application-owned migration.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    migrate_table(tx, "suspicious_login_attempts").await
+}
+
+/// Create the required columns for a custom model. Applications may add extra columns in
+/// their migration. Run it on the model's selected connection, never automatically on boot.
+pub async fn migrate_table(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
     tx.schema()
-        .create("suspicious_login_attempts", |table| {
+        .create(table, |table| {
             table.string("id").primary();
             table.string("user_type");
             table.string("user_id").nullable();
             table.string("identifier").nullable();
             table.boolean("successful");
-            table.boolean("trusted");
-            table.big_integer("created_at").index();
+            table.boolean("blocked");
+            table.big_integer("observed_at").index();
             table.text("data");
-            table.index(["user_type", "user_id", "trusted"]);
-            table.index(["user_type", "identifier", "created_at"]);
+            table.index(["user_type", "user_id", "observed_at"]);
+            table.index(["successful", "observed_at"]);
         })
         .await?;
     Ok(())
 }
 
-#[derive(FromRow)]
-struct Stored {
-    data: String,
-    trusted: bool,
-}
-
-impl Stored {
-    fn decode(self) -> laravel::Result<LoginAttempt> {
-        let mut attempt: LoginAttempt = serde_json::from_str(&self.data)?;
-        attempt.trusted = self.trusted;
-        Ok(attempt)
-    }
-}
-
-pub(crate) async fn insert(attempt: &LoginAttempt) -> laravel::Result<()> {
-    db::table("suspicious_login_attempts")
-        .insert(values! {
-            id: &attempt.id,
-            user_type: &attempt.user_type,
-            user_id: attempt.user_id.as_deref(),
-            identifier: attempt.identifier.as_deref(),
-            successful: attempt.successful,
-            trusted: attempt.trusted,
-            created_at: attempt.created_at,
-            data: serde_json::to_string(attempt)?,
-        })
-        .await?;
-    Ok(())
-}
-
-pub(crate) async fn trusted_history(attempt: &LoginAttempt) -> laravel::Result<Vec<LoginAttempt>> {
-    let rows: Vec<Stored> = db::table("suspicious_login_attempts")
+pub(crate) async fn history<M: AttemptModel>(
+    attempt: &LoginAttempt,
+) -> laravel::Result<Vec<LoginAttempt>> {
+    let records = M::attempts_query()
         .use_write_connection()
-        .select(["data", "trusted"])
+        .filter(col("id").ne(&attempt.id))
+        .filter(col("observed_at").le(attempt.created_at))
         .filter(col("user_type").eq(&attempt.user_type))
         .filter(col("user_id").eq(attempt.user_id.as_deref()))
-        .filter(col("successful").eq(true))
-        .filter(col("trusted").eq(true))
-        .filter(col("created_at").le(attempt.created_at))
-        .get()
-        .await?;
-    rows.into_iter().map(Stored::decode).collect()
-}
-
-pub(crate) async fn recent_failures(attempt: &LoginAttempt) -> laravel::Result<u64> {
-    let Some(identifier) = &attempt.identifier else {
-        return Ok(0);
-    };
-    db::table("suspicious_login_attempts")
-        .use_write_connection()
-        .filter(col("user_type").eq(&attempt.user_type))
-        .filter(col("identifier").eq(identifier))
-        .filter(col("successful").eq(false))
-        .filter(col("created_at").ge(attempt.created_at.saturating_sub(900)))
-        .filter(col("created_at").le(attempt.created_at))
-        .count()
-        .await
-}
-
-/// Read a user's successful history, sorted by time then ID (ties are not insertion ordered).
-/// Failed attempts have no known user ID.
-pub async fn attempts_for<U: Authenticatable>(id: &U::Id) -> laravel::Result<Vec<LoginAttempt>> {
-    let rows: Vec<Stored> = db::table("suspicious_login_attempts")
-        .use_write_connection()
-        .select(["data", "trusted"])
-        .filter(col("user_type").eq(type_name::<U>()))
-        .filter(col("user_id").eq(serde_json::to_string(id)?))
-        .order_by(col("created_at").asc())
+        .order_by(col("observed_at").asc())
         .order_by(col("id").asc())
         .get()
         .await?;
-    rows.into_iter().map(Stored::decode).collect()
+    records.iter().map(M::attempt).collect()
 }
 
-/// Explicitly trust a successful attempt after application-level review/verification.
-///
-/// Returns whether a successful attempt matched. Authorize this operation in the application;
-/// never expose it as an unauthenticated endpoint. Failed credentials cannot become trusted.
-pub async fn trust(id: &str) -> laravel::Result<bool> {
-    Ok(db::table("suspicious_login_attempts")
-        .filter(col("id").eq(id))
-        .filter(col("successful").eq(true))
-        .update(values! { trusted: true })
-        .await?
-        > 0)
-}
-
-/// Delete attempts at or before the inclusive Unix-second cutoff; returns rows removed.
-pub async fn prune(cutoff: i64) -> laravel::Result<u64> {
-    db::table("suspicious_login_attempts")
-        .filter(col("created_at").le(cutoff))
-        .delete()
-        .await
+pub(crate) async fn failures<M: AttemptModel>(
+    attempt: &LoginAttempt,
+    seconds: i64,
+) -> laravel::Result<Vec<LoginAttempt>> {
+    let records = M::attempts_query()
+        .use_write_connection()
+        .filter(col("successful").eq(false))
+        .filter(col("observed_at").ge(attempt.created_at.saturating_sub(seconds)))
+        .filter(col("observed_at").le(attempt.created_at))
+        .get()
+        .await?;
+    records.iter().map(M::attempt).collect()
 }

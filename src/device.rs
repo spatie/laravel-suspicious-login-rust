@@ -2,6 +2,7 @@ use std::net::IpAddr;
 
 use laravel::cookie::{Cookie, SameSite};
 use laravel::http::{Middleware, Next, Request, Response};
+use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -10,7 +11,7 @@ use crate::Error;
 
 const COOKIE: &str = "suspicious_login_device";
 
-/// Browser and client context. No location or IP reputation is inferred or requested.
+/// Browser and client context. IP addresses come from the framework's trusted proxy handling.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginContext {
     /// Framework-resolved client address, respecting the application's trusted proxies.
@@ -25,17 +26,51 @@ pub struct LoginContext {
 struct Device(String);
 
 impl LoginContext {
-    pub(crate) fn from_request(request: &Request) -> laravel::Result<Self> {
-        let device = request
-            .extension::<Device>()
-            .ok_or(Error::MissingDeviceMiddleware)?;
+    /// Resolve the IP and selected device fingerprint without geolocation lookups.
+    pub fn from_request(
+        request: &Request,
+        fingerprinter: &impl Fingerprinter,
+    ) -> laravel::Result<Self> {
         Ok(Self {
             ip: request.ip(),
             user_agent: request
                 .header("user-agent")
                 .map(|agent| agent.chars().take(1024).collect()),
-            device_fingerprint: device.0.clone(),
+            device_fingerprint: fingerprinter.fingerprint(request)?,
         })
+    }
+}
+
+/// Request fingerprint strategy. Select the type in `service_provider_with`.
+pub trait Fingerprinter: Clone + Send + Sync + 'static {
+    /// Return a familiarity signal, not an authentication credential.
+    fn fingerprint(&self, request: &Request) -> laravel::Result<String>;
+}
+
+/// Default encrypted random browser-cookie identity, stable across browser updates.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CookieFingerprinter;
+
+impl Fingerprinter for CookieFingerprinter {
+    fn fingerprint(&self, request: &Request) -> laravel::Result<String> {
+        Ok(request
+            .extension::<Device>()
+            .ok_or(Error::MissingDeviceMiddleware)?
+            .0
+            .clone())
+    }
+}
+
+/// Stateless alternative: removes dotted numeric versions before hashing the user agent.
+/// Different browsers with the same user agent are indistinguishable with this strategy.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UserAgentFingerprinter;
+
+impl Fingerprinter for UserAgentFingerprinter {
+    fn fingerprint(&self, request: &Request) -> laravel::Result<String> {
+        let versions = regex::Regex::new(r"\d+([._]\d+)+")?;
+        let agent = versions.replace_all(request.header("user-agent").unwrap_or_default(), "");
+        Ok(format!("{:x}", Sha256::digest(agent.as_bytes())))
     }
 }
 
@@ -61,7 +96,7 @@ impl Middleware for DeviceCookie {
         request.extensions_mut().insert(Device(fingerprint));
         let response = next.run(request).await;
         let mut cookie = Cookie::new(COOKIE, value)
-            .forever()
+            .max_age(365.days())
             .http_only(true)
             .same_site(SameSite::Lax);
         if secure {

@@ -5,9 +5,9 @@ weight: 4
 
 ## Monitor authentication
 
-Implement `LoginUser::suspicious_login_email` on your `Authenticatable` user. Return an application-approved warning destination, or `None` to skip mail for that user. This package never looks up an external account.
+Implement `LoginUser::suspicious_login_email` on your native `Authenticatable` account type. Return an application-approved warning address or `None` to skip email.
 
-In a login handler, pass validated credentials to the service injected by its provider:
+In each login handler, inject the monitor and pass validated credentials:
 
 ```rust
 use laravel::{auth::Auth, container::Inject, hash::Password, http::Request};
@@ -24,51 +24,37 @@ async fn authenticate<U: LoginUser>(
 }
 ```
 
-The last argument enables remember-me when true. This calls the framework's session guard, including credential validation and session rotation. A rejected password keeps the framework's validation response. Stored failures have an identifier but no user ID because the guard does not expose which account failed. Passwords are never stored in history or event payloads. Validate and bound login identifiers in the application, and keep rate limiting on login routes.
+The last argument enables remember-me. This uses the framework guard's credential validation, session rotation and remember-cookie behavior. Rejected credentials retain the framework validation response. The guard does not reveal the rejected account, so helper failures contain the identifier but no user ID. Passwords are never stored in observation/event payloads. Validate and bound identifiers, and keep application rate limiting enabled.
 
-For an already verified social-login identity, use `monitor.login(&auth, &request, &user, remember).await?`. This still calls the real session guard. Never pass an identity based only on untrusted form input. Community and admin handlers must both call monitored methods if both need history.
+For a verified social or passwordless identity, call `monitor.login(&auth, &request, &user, remember).await?`. Never accept the user identity directly from an unverified form. Direct `Auth` calls, API/request guards and session/remember restoration are not observed automatically.
 
-The package dispatches a private observation event, handles it with the provider's framework listener, persists the attempt, then dispatches `LoginAttemptRecorded`. Applications can listen for `Event<LoginAttemptRecorded>` to extend auditing. Warnings follow that event. Register the provider once, not both as a provider and as another event listener.
+## Recording and events
 
-Direct guard calls, request/API guards, and session/remember restoration produce no new attempt. There is no automatic auth-event observer in framework 0.1.0. The integration tests include a direct guard call to make that boundary explicit.
+`record_success(&user, &request, LoginOptions::default()).await?` records, assesses, persists and runs actions. `record_failed::<User>(known_user, &request, options).await?` records without checks, lookups, policy resolution or warnings. Supply a known account and non-secret identifier when your own auth provider exposes them. `LoginOptions` also accepts guard labels and JSON properties.
 
-## Risk and trust
+These explicit operations remain available when `Config::enabled` is false. That flag bypasses only the login helpers. Standalone `assess(&mut attempt)` fills scores/reasons without persistence, events, location lookups or actions; a reputation rule can still use its configured backend.
 
-Default scores are 40 for a new browser cookie, 30 for a new client IP, and 30 for at least five rejected credentials for the same identifier in the preceding 15 minutes. Both time boundaries are inclusive. There must be trusted history before unfamiliar-context checks run. Scores below 40 are low, 40 through 69 medium, and 70 or more high.
+Native events run in this order:
 
-Low-risk successes become trusted. Medium/high successes remain untrusted even though authentication is not blocked. `trust(attempt_id).await?` approves a successful attempt after your own verification and authorization. It cannot approve failed credentials. It is not a public verification endpoint or a signed approval-link implementation. A first login can still include a recent-failures score.
+- `LoginAttemptRecorded`, after persistence, for successes and failures.
+- `SuspiciousLoginDetected`, for medium/high successes, before actions.
+- `SuspiciousLoginBlocked`, after a block action saves blocked status, before helper logout.
 
-`attempts_for::<User>(&user_id).await?` reads successful history for that user. Failed attempts are stored in the same table and exposed through `LoginAttemptRecorded`, but cannot be attributed to a user ID through the framework guard. Timestamp ties are ordered by attempt ID, not insertion order. Pruning removes context used by future assessments.
+Register normal `Event<T>` listeners with the application's `with_events` callback. Listeners can use injected native services. Event payloads own a snapshot; recorded/detected snapshots precede later blocking.
 
-## Configure warnings
+The helper always logs out a blocked session, even if a blocked-event listener fails. **Manual recording does not own authentication:** check the returned `blocked` flag and terminate the session yourself. Keep `Action::Block` last because it stops later actions.
 
-```rust
-use spatie_suspicious_login::{Config, LoginAttempt, SuspiciousLogin};
-use laravel::mail::Message;
+`monitor.attempts_for::<User>(&user_id).await?` returns the selected model's observations for that account. Identifiers/types isolate accounts; unknown-user failures cannot be returned by account ID. Timestamp ties use attempt ID ordering, not insertion ordering.
 
-fn warning(attempt: &LoginAttempt) -> laravel::Result<Message> {
-    Ok(Message::new()
-        .subject("Please review your recent login")
-        .text(format!("Review login {} from {}", attempt.id, attempt.context.ip)))
-}
+## Delivery and errors
 
-let monitor = SuspiciousLogin::new(Config {
-    warning_message: warning,
-    medium_threshold: 40,
-    high_threshold: 70,
-    ..Config::default()
-})?;
-# let _ = monitor;
-# Ok::<(), spatie_suspicious_login::Error>(())
-```
+Default warning actions queue `SuspiciousLoginMail` through native mail. Configure a framework queue connection/worker. Mail fakes inspect queued messages, queue names and connections. The default plain-text body includes application name, time, IP, location, browser and scored reasons.
 
-Register that instance as the provider. Set `mailer` to a named framework mailer, `warnings = false` for record-only monitoring, or `enabled = false` to bypass recording and warnings. A custom builder may return a framework view-backed message. Escape untrusted browser/identifier data if you render HTML. The default warning is plain text.
-
-Warnings are sent synchronously through `mail::to(...).send(...)`. A mail or database failure propagates; it does not undo an established session. The attempt is stored before warning delivery, and a mail failure leaves it stored. There is no durable outbox, automatic retry or exactly-once delivery guarantee. Do not retry the whole login after a delivery error. Extend the recorded event with an application outbox if durable delivery is required.
+Database, event and queue errors propagate. Persistence happens before events and delivery, and an error does not undo the successful guard login unless a block action has completed. Earlier actions are not rolled back. Put blocking first if it must precede potentially failing custom work; actions after it will not run. Do not retry the whole login after delivery failure. There is no built-in outbox or exactly-once guarantee.
 
 ## Daily cleanup
 
-Retention defaults to 365 days. Register a daily task with the real scheduler:
+Retention defaults to 365 days. Schedule the monitor's inclusive cutoff using the real scheduler:
 
 ```rust
 use laravel::container::Inject;
@@ -76,15 +62,10 @@ use spatie_suspicious_login::SuspiciousLogin;
 
 laravel::Application::configure().with_schedule(|schedule, _| {
     schedule.call(|monitor: Inject<SuspiciousLogin>| async move {
-        let removed = monitor.prune().await?;
-        println!("Pruned {removed} login attempts");
+        monitor.prune().await?;
         Ok::<_, laravel::Error>(())
     }).name("suspicious-login:prune").daily();
 });
 ```
 
-The application must run `schedule:run` through its normal scheduler process. Registering a callback does not start a scheduler. `prune(cutoff_unix_seconds)` supports explicit inclusive cutoffs for maintenance. Both operations delete only login history, not users or sessions.
-
-## Limits
-
-Cookie possession is only a familiarity signal. A stolen cookie or compromised first login can affect the baseline. IP changes are common on mobile networks and VPNs. Simultaneous first logins can both establish baselines; monitoring is not a serialized fraud decision or authentication barrier. The package does not block, locate users, detect impossible travel, query reputation providers, or promise that a low score is safe.
+Run `schedule:run` through the application's normal scheduler process. Pruning deletes only selected-model history, not users or sessions, and removes context from future assessments.
