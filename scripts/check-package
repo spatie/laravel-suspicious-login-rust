@@ -13,5 +13,9 @@ cargo package --locked --allow-dirty --list | while IFS= read -r file; do
 done > "$root/target/package-files.txt"
 tar -cf "$root/target/source-package.tar" -T "$root/target/package-files.txt"
 tar -xf "$root/target/source-package.tar" -C "$directory"
+# Both copies have the same package identity. Rebuild this package when switching
+# source directories, while retaining the much larger dependency build cache.
+trap 'cargo clean --package spatie-laravel-suspicious-login' EXIT
+cargo clean --package spatie-laravel-suspicious-login
 CARGO_TARGET_DIR="$root/target" cargo test --manifest-path "$directory/Cargo.toml" --locked --all-targets --all-features
 CARGO_TARGET_DIR="$root/target" cargo test --manifest-path "$directory/Cargo.toml" --locked --doc --all-features
