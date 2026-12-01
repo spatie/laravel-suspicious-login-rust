@@ -13,6 +13,9 @@ use crate::{
 /// An application action can use native services, events, notifications, and queues.
 pub trait LoginAction: Send + Sync + fmt::Debug + 'static {
     /// Execute once, in policy order. Failures stop subsequent actions.
+    ///
+    /// # Errors
+    /// Return the native service error when the action cannot be completed.
     fn execute<'a>(
         &'a self,
         attempt: &'a LoginAttempt,
@@ -90,6 +93,7 @@ impl Default for Policy {
 
 impl Policy {
     /// Default detection, without notifications or blocking.
+    #[must_use]
     pub fn monitor_only() -> Self {
         Self {
             on_medium: vec![],
@@ -98,6 +102,7 @@ impl Policy {
         }
     }
     /// Record only, with no assessment, lookups or risk actions.
+    #[must_use]
     pub fn none() -> Self {
         Self {
             assess: false,
@@ -106,6 +111,7 @@ impl Policy {
         }
     }
     /// Classify with inclusive thresholds.
+    #[must_use]
     pub fn risk_level(&self, score: u32) -> RiskLevel {
         if score >= self.high_threshold {
             RiskLevel::High
@@ -116,6 +122,9 @@ impl Policy {
         }
     }
     /// Validate thresholds independently for dynamically selected policies too.
+    ///
+    /// # Errors
+    /// Returns [`Error::InvalidThresholds`] unless medium is below high.
     pub fn validate(&self) -> Result<(), Error> {
         if self.medium_threshold >= self.high_threshold {
             return Err(Error::InvalidThresholds);
@@ -123,6 +132,7 @@ impl Policy {
         Ok(())
     }
     /// Only actions for the selected level, in their configured order.
+    #[must_use]
     pub fn actions(&self, level: RiskLevel) -> &[Action] {
         match level {
             RiskLevel::Low => &[],

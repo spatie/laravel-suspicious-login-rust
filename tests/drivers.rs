@@ -1,10 +1,12 @@
-//! PHP DriversTest scenarios through the framework's HTTP and cache fakes.
+//! PHP `DriversTest` scenarios through the framework's HTTP and cache fakes.
 
 use laravel::{Application, http::client, time::ToSpan};
-use spatie_suspicious_login::drivers::{
-    Geolocation, LocationDriver, ReputationDriver, ReputationSource,
+use spatie_suspicious_login::{
+    Error,
+    drivers::{Geolocation, LocationDriver, Reputation, ReputationDriver, ReputationSource},
 };
 
+use std::error::Error as _;
 fn application() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -76,7 +78,11 @@ async fn reserved_addresses_never_leave_the_application() -> laravel::Result<()>
             Geolocation::default().locate(ip, None).await?.is_none(),
             "{address}"
         );
-        assert_eq!(reputation.check(ip).await?, Default::default(), "{address}");
+        assert_eq!(
+            reputation.check(ip).await?,
+            Reputation::default(),
+            "{address}"
+        );
     }
     http.assert_nothing_sent();
     Ok(())
@@ -138,32 +144,67 @@ async fn tor_and_abuseipdb_return_cached_reputation() -> laravel::Result<()> {
 
 #[laravel::test]
 fn invalid_drivers_fail_with_actionable_configuration_errors() {
-    for driver in [
-        LocationDriver::Unknown("missing".into()),
-        LocationDriver::MaxMind("/does/not/exist.mmdb".into()),
-    ] {
-        assert!(
-            Geolocation {
-                driver,
-                ..Default::default()
-            }
-            .validate()
-            .is_err()
-        );
-    }
-    for source in [
-        ReputationSource::Unknown("missing".into()),
-        ReputationSource::AbuseIpDb(String::new()),
-    ] {
-        assert!(
-            ReputationDriver {
-                source,
-                ..Default::default()
-            }
-            .validate()
-            .is_err()
-        );
-    }
+    let geolocation = Geolocation {
+        driver: LocationDriver::Unknown("missing".into()),
+        ..Default::default()
+    };
+    assert!(
+        matches!(geolocation.validate(), Err(Error::UnknownLocationDriver(name)) if name == "missing")
+    );
+    let reputation = ReputationDriver {
+        source: ReputationSource::Unknown("missing".into()),
+        ..Default::default()
+    };
+    assert!(
+        matches!(reputation.validate(), Err(Error::UnknownReputationSource(name)) if name == "missing")
+    );
+    let reputation = ReputationDriver {
+        source: ReputationSource::AbuseIpDb(String::new()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        reputation.validate(),
+        Err(Error::MissingAbuseIpDbKey)
+    ));
+}
+
+#[laravel::test]
+fn missing_maxmind_database_preserves_the_path_and_original_error() {
+    let path = std::path::PathBuf::from("/does/not/exist.mmdb");
+    let geolocation = Geolocation {
+        driver: LocationDriver::MaxMind(path.clone()),
+        ..Default::default()
+    };
+    let error = geolocation.validate().unwrap_err();
+    assert!(matches!(&error, Error::MaxMindDatabase { path: actual, .. } if *actual == path));
+    assert!(error.source().unwrap().is::<maxminddb::MaxMindDbError>());
+    assert!(error.to_string().contains("exist.mmdb"));
+}
+
+#[laravel::test(app = application)]
+async fn disabled_drivers_ignore_previously_cached_evidence() -> laravel::Result<()> {
+    let http = client::fake()
+        .with("ipinfo.io/*", serde_json::json!({"country": "BE"}))
+        .with(
+            "api.abuseipdb.com/*",
+            serde_json::json!({"data": {"isTor": true, "abuseConfidenceScore": 90}}),
+        )
+        .prevent_stray_requests();
+    let ip = "81.82.83.84".parse().unwrap();
+    assert!(Geolocation::default().locate(ip, None).await?.is_some());
+    let reputation = ReputationDriver {
+        source: ReputationSource::AbuseIpDb("test-key".into()),
+        ..Default::default()
+    };
+    assert!(reputation.check(ip).await?.tor);
+
+    assert_eq!(Geolocation::disabled().locate(ip, None).await?, None);
+    assert_eq!(
+        ReputationDriver::default().check(ip).await?,
+        Reputation::default()
+    );
+    http.assert_sent_count(2);
+    Ok(())
 }
 
 #[laravel::test(app = application)]

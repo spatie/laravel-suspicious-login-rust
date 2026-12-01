@@ -3,6 +3,39 @@ title: Testing
 weight: 5
 ---
 
+## Fake geolocation
+
+- Use the framework HTTP fake and prevent stray requests. Keep its guard alive until assertions finish.
+- Run the lookup inside your application's test context. This example creates an isolated application:
+
+```rust
+use laravel::{Application, http::client};
+use spatie_suspicious_login::drivers::Geolocation;
+
+# #[tokio::main]
+# async fn main() -> laravel::Result<()> {
+let app = Application::configure()
+    .for_testing(env!("CARGO_MANIFEST_DIR"))
+    .create();
+app.scope(async || -> laravel::Result<()> {
+    let http = client::fake()
+        .with("ipinfo.io/*", serde_json::json!({"country": "BE", "city": "Antwerp"}))
+        .prevent_stray_requests();
+
+    let location = Geolocation::default()
+        .locate("81.82.83.84".parse()?, None).await?
+        .expect("the fake provides a location");
+
+    assert_eq!(location.country, "BE");
+    http.assert_sent_count(1);
+    Ok(())
+}).await?;
+# Ok(())
+# }
+```
+
+## Package checks
+
 Run these checks from the package directory:
 
 ```sh
@@ -14,9 +47,10 @@ cargo doc --locked --no-deps --all-features
 bash scripts/check-package
 ```
 
-Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+- Set `RUSTDOCFLAGS` to `-D warnings` for documentation checks. In POSIX shells, prefix commands with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
+- Clippy enables `all` and `pedantic`. CI rejects warnings; the native async test-hook signature has one documented lint exception.
 
-README.md and all Markdown pages in docs/ participate in rustdoc tests. Setup lines prefixed with `# ` compile and execute but are hidden in rendered rustdoc. Assertions check the examples' results.
+- README.md and every Markdown guide participate in rustdoc tests. Setup lines prefixed with `# ` execute but are hidden in rustdoc. Assertions check example results.
 
 Check the minimum supported Rust version:
 
@@ -33,9 +67,12 @@ cargo install cargo-audit --locked
 cargo audit
 ```
 
-CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks on Linux. An audit requires access to the RustSec advisory database.
+- CI runs stable checks on Linux, macOS and Windows, and MSRV and audit checks on Linux.
+- The audit requires access to the RustSec advisory database.
 
-Integration tests use an isolated SQLite database, real framework model-backed users and HTTP session guards, framework event listeners, and mail fakes. They do not use production data, deliver mail, or query external IP/account APIs. Compilation with every driver enabled does not prove MySQL/PostgreSQL runtime behavior. Check individual feature selections too:
+- Integration tests use isolated SQLite databases, model-backed users, real session guards, event listeners and mail fakes.
+- Geolocation and reputation use local fixtures or HTTP fakes with stray requests blocked. Tests do not query external IP/account APIs or send real mail.
+- All-feature compilation does not prove MySQL/PostgreSQL runtime behavior. Check individual feature selections too:
 
 ```sh
 cargo check --locked --lib --no-default-features --features sqlite
@@ -43,4 +80,6 @@ cargo check --locked --lib --no-default-features --features mysql
 cargo check --locked --lib --no-default-features --features postgres
 ```
 
-`scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. Normal registry packaging rewrites Git dependencies to crates.io, where package tools is not published; this check retains its pinned Git source. It publishes nothing. Keep the README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.
+- `scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. It publishes nothing.
+- Registry packaging rewrites Git dependencies to crates.io, where package tools is not published; this check retains its pinned Git source.
+- Keep README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.

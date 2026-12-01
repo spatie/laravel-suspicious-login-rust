@@ -27,7 +27,7 @@ fn typed_environment_settings_and_invalid_values_use_framework_validation() {
         (config.policy.medium_threshold, config.policy.high_threshold),
         (0, 63)
     );
-    assert_eq!(config.retention, Duration::from_secs(30 * 86400));
+    assert_eq!(config.retention, Duration::from_hours(720));
     assert!(matches!(
         config.geolocation.driver,
         LocationDriver::Cloudflare

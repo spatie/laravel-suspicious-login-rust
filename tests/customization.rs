@@ -38,6 +38,10 @@ struct SecurityAttempt {
 }
 
 impl Hooks for SecurityAttempt {
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "keep the native async model-hook signature"
+    )]
     async fn updating(&mut self, _: &Changes<Self>) -> laravel::Result<()> {
         let mut attempt: LoginAttempt = serde_json::from_str(&self.data)?;
         attempt

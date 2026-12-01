@@ -4,6 +4,11 @@ All notable changes to `spatie-laravel-suspicious-login` will be documented in t
 
 ## Unreleased
 
+- Split detection rules and network drivers by topic without changing their import paths.
+- Replace string-only driver errors with typed variants and preserve MaxMind error sources.
+- Make disabled drivers ignore previously cached location and reputation evidence.
+- Enable pedantic Clippy checks and document public error contracts.
+- Rewrite usage guides as task lists with tested examples.
 - Rename the Cargo package while keeping the `spatie_suspicious_login` import.
 - Register native typed config and the monitor with package tools.
 - Add country, travel, stuffing, user-agent, unusual-time and reputation checks with configurable policies and actions.

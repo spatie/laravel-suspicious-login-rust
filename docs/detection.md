@@ -15,7 +15,9 @@ weight: 5
 - Credential stuffing, 40 points. At least five distinct rejected identifiers from this IP within 60 minutes.
 - Suspicious user agent, 20 points. Missing user agents and known automation clients are flagged.
 
-Scores are capped at 100. Medium is 40 through 69; high is 70 and above. Both levels queue warnings by default, without blocking. Every unblocked success becomes familiar context. Failed, blocked, future and other-account observations do not establish familiarity. Failure windows and count thresholds are inclusive.
+- Scores are capped at 100. Medium is 40 through 69; high is 70 and above. Both levels queue warnings by default, without blocking.
+- Every unblocked success becomes familiar context. Failed, blocked, future and other-account observations do not establish familiarity.
+- Failure windows and count thresholds are inclusive.
 
 ## Policies and extra checks
 
@@ -40,17 +42,21 @@ Additional rules support:
 - `IpReputation`, with a Tor toggle and an inclusive abuse-confidence threshold.
 - `Country`, with case-insensitive allow/block lists; blocking takes precedence. Unknown location does not trigger country checks.
 
-`Policy::monitor_only()` retains checks without actions. `Policy::none()` retains recording but skips assessment, geolocation and reputation. Customize scores, thresholds and rule options directly. Medium may be zero; it must remain below high.
+- `Policy::monitor_only()` retains checks without actions. `Policy::none()` records without assessment, geolocation or reputation.
+- Customize scores, thresholds and rule options directly. Medium may be zero; it must remain below high.
 
-Implement `checks::Check` for custom async checks and `policy::LoginAction` for application actions. Checks return `Option<Reason>` with a name, score and human-readable reason. Use native services inside extensions. `Config::policy_resolver` selects a policy after properties are attached; failed logins never call it. Each selected policy is validated before use.
+- Implement `checks::Check` for custom async checks and `policy::LoginAction` for application actions. Checks return `Option<Reason>` with a name, score and explanation. Use native services inside extensions.
+- `Config::policy_resolver` selects a policy after properties are attached; failed logins never call it. Each selected policy is validated before use.
 
 ## Location and reputation
 
 - `Geolocation::default()` uses ipinfo without a token, caching public IP locations for seven days. A token is optional. HTTPS lookup timeout is two seconds.
 - Cloudflare reads `CF-IPCountry`, city and coordinate headers. `XX` means unknown. Request-specific headers are not cached. Enable only behind a proxy that supplies trusted headers.
 - MaxMind reads the selected local City database. Startup fails with its path when the database is missing or invalid.
-- Null drivers disable lookups. Application implementations of `Locator` and `ReputationLookup` can supply custom backends.
+- Null drivers skip lookups and cached evidence. Application implementations of `Locator` and `ReputationLookup` can supply custom backends.
 - Tor downloads and caches an exit list for an hour. AbuseIPDB uses the configured API key. Per-IP reputation defaults to a one-day cache.
 - Private/reserved addresses never reach external backends. Connection failures and non-success HTTP statuses yield unknown evidence; malformed successful JSON and configuration errors propagate.
 
-IP location is approximate. VPNs, shared networks and mobile address changes create false positives. Unknown evidence is not a clean reputation result, and low scores are not authentication guarantees. Concurrent first logins are not serialized.
+- IP location is approximate. VPNs, shared networks and mobile address changes create false positives.
+- Unknown evidence is not a clean reputation result; low scores are not authentication guarantees.
+- Concurrent first logins are not serialized.

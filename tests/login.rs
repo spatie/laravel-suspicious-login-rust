@@ -1,4 +1,4 @@
-//! Native HTTP/session integration, including PHP LoginFlowTest and DeviceFingerprinterTest cases.
+//! Native HTTP/session integration, including PHP `LoginFlowTest` and `DeviceFingerprinterTest` cases.
 #![cfg(feature = "sqlite")]
 
 mod support;
@@ -124,9 +124,7 @@ async fn records() -> laravel::Result<Vec<LoginAttempt>> {
 }
 
 #[laravel::test(app = application)]
-async fn default_scores_and_warning_only_logins_become_familiar_like_php(
-    app: Application,
-) -> laravel::Result<()> {
+async fn warning_only_logins_become_familiar(app: Application) -> laravel::Result<()> {
     let mail = mail::fake();
     let events = event::fake()
         .only::<LoginAttemptRecorded>()
@@ -344,7 +342,7 @@ async fn disabled_helpers_leave_manual_recording_and_properties_available(
     attempt(&app, None, [81, 82, 83, 84], "reader@example.test", "wrong")
         .await
         .assert_status(422);
-    assert!(records().await?.is_empty());
+    assert_eq!(records().await?.len(), 0);
     app.post("/manual")
         .with_ip([81, 82, 83, 84])
         .await
@@ -523,7 +521,7 @@ async fn cookie_encryption_updates_tampering_and_remember_restoration(
         .iter()
         .map(|a| a.risk_score.unwrap())
         .collect::<Vec<_>>();
-    scores.sort();
+    scores.sort_unstable();
     assert_eq!(scores, [0, 0, 25]);
     let remembered = app.post("/login").with_ip([81,82,83,84]).header("cookie",wire).header("user-agent","Mozilla Chrome/142.0 Safari/537.36").json(serde_json::json!({"email":"reader@example.test","password":"secret-password","remember":true})).await;
     remembered.assert_ok().assert_cookie_present("remember_web");
@@ -580,7 +578,7 @@ async fn trusted_proxy_context_and_inclusive_pruning_use_native_services(
     assert_eq!(ips, ["203.0.113.7".into(), "198.51.100.8".into()].into());
     let time = rows[0].created_at;
     app.travel_to(Timestamp::from_second(time).unwrap());
-    app.travel(31535999.seconds());
+    app.travel(31_535_999.seconds());
     assert_eq!(app.resolve::<SuspiciousLogin>().await.prune().await?, 0);
     app.travel(1.second());
     assert_eq!(app.resolve::<SuspiciousLogin>().await.prune().await?, 2);

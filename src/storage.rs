@@ -9,13 +9,22 @@ use crate::LoginAttempt;
 /// lifecycle hooks, table and connection options using `#[model]` as usual.
 pub trait AttemptModel: Model<Key = String> {
     /// Insert through the native model create builder, including application hooks/defaults.
+    ///
+    /// # Errors
+    /// Propagates serialization, database and model-hook failures.
     fn insert_attempt(attempt: &LoginAttempt)
     -> impl Future<Output = laravel::Result<Self>> + Send;
     /// Persist a block through the native model update, preserving lifecycle hooks.
+    ///
+    /// # Errors
+    /// Propagates database and model-hook failures.
     fn mark_blocked(&mut self) -> impl Future<Output = laravel::Result<()>> + Send;
     /// Return the native model query, preserving its connection and table.
     fn attempts_query() -> Builder<Self>;
     /// Read the observation from the model, including persisted blocked status.
+    ///
+    /// # Errors
+    /// Returns an error if the stored observation cannot be decoded.
     fn attempt(&self) -> laravel::Result<LoginAttempt>;
 }
 
@@ -69,12 +78,18 @@ impl AttemptModel for AttemptRecord {
 }
 
 /// Create the default history schema from an application-owned migration.
+///
+/// # Errors
+/// Propagates schema creation failures, including an existing table.
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     migrate_table(tx, "suspicious_login_attempts").await
 }
 
 /// Create the required columns for a custom model. Applications may add extra columns in
 /// their migration. Run it on the model's selected connection, never automatically on boot.
+///
+/// # Errors
+/// Propagates schema creation failures, including an existing table.
 pub async fn migrate_table(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
     tx.schema()
         .create(table, |table| {
