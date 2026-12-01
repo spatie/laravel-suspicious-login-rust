@@ -27,6 +27,9 @@ struct Device(String);
 
 impl LoginContext {
     /// Resolve the IP and selected device fingerprint without geolocation lookups.
+    ///
+    /// # Errors
+    /// Propagates fingerprint errors, including missing cookie middleware.
     pub fn from_request(
         request: &Request,
         fingerprinter: &impl Fingerprinter,
@@ -44,6 +47,9 @@ impl LoginContext {
 /// Request fingerprint strategy. Select the type in `service_provider_with`.
 pub trait Fingerprinter: Clone + Send + Sync + 'static {
     /// Return a familiarity signal, not an authentication credential.
+    ///
+    /// # Errors
+    /// Return an error when required request context is missing or cannot be read.
     fn fingerprint(&self, request: &Request) -> laravel::Result<String>;
 }
 

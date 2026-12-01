@@ -1,8 +1,10 @@
 //! Detection rules and the extension point for application checks.
 
-use std::{collections::HashSet, fmt, future::Future, pin::Pin, sync::Arc};
+mod client;
+mod failures;
+mod history;
 
-use laravel::time::{Timestamp, tz::TimeZone};
+use std::{fmt, future::Future, pin::Pin, sync::Arc};
 
 use crate::{LoginAttempt, Reason, drivers::Reputation};
 
@@ -41,6 +43,9 @@ pub trait Check: fmt::Debug + Send + Sync + 'static {
         false
     }
     /// Return a scored reason, or `None` to pass.
+    ///
+    /// # Errors
+    /// Return a framework error if evaluation fails; no risk actions run after that error.
     fn evaluate<'a>(
         &'a self,
         attempt: &'a LoginAttempt,
@@ -48,7 +53,7 @@ pub trait Check: fmt::Debug + Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = laravel::Result<Option<Reason>>> + Send + 'a>>;
 }
 
-/// Shipped rules. Scores and rule-specific options are explicit, matching PHP's fluent checks.
+/// Built-in rules with explicit scores and rule-specific options.
 #[derive(Debug, Clone)]
 pub enum Rule {
     /// A browser absent from successful, unblocked history; points.
@@ -126,6 +131,7 @@ pub enum Rule {
 
 impl Rule {
     /// Store this rule in a policy alongside custom check types.
+    #[must_use]
     pub fn shared(self) -> Arc<dyn Check> {
         Arc::new(self)
     }
@@ -135,265 +141,84 @@ impl Rule {
         attempt: &LoginAttempt,
         evidence: &Evidence<'_>,
     ) -> laravel::Result<Option<Reason>> {
-        let flag = |check: &str, score, reason: String| {
-            Some(Reason {
-                check: check.into(),
-                score,
-                reason,
-            })
-        };
-        let trusted: Vec<_> = evidence.trusted(attempt).collect();
-        let country = attempt.location.as_ref().map(|l| l.country.as_str());
-        let within = |prior: &&LoginAttempt, minutes: &u32| {
-            prior.id != attempt.id
-                && prior.created_at <= attempt.created_at
-                && prior.created_at >= attempt.created_at.saturating_sub(i64::from(*minutes) * 60)
-        };
-        Ok(match self {
-            Self::NewDevice(score)
-                if !trusted.is_empty()
-                    && !trusted.iter().any(|p| {
-                        p.context.device_fingerprint == attempt.context.device_fingerprint
-                    }) =>
-            {
-                flag("NewDevice", *score, "Login from a new device".into())
-            }
-            Self::NewIp(score)
-                if !trusted.is_empty()
-                    && !trusted.iter().any(|p| p.context.ip == attempt.context.ip) =>
-            {
-                flag(
-                    "NewIp",
-                    *score,
-                    format!("Login from a new IP address ({})", attempt.context.ip),
-                )
-            }
+        let trusted = evidence.trusted(attempt);
+        let (check, score, reason) = match self {
+            Self::NewDevice(score) => ("NewDevice", score, history::new_device(attempt, trusted)),
+            Self::NewIp(score) => ("NewIp", score, history::new_ip(attempt, trusted)),
             Self::NewCountry(score) => {
-                let known: Vec<_> = trusted
-                    .iter()
-                    .filter_map(|p| p.location.as_ref().map(|l| l.country.as_str()))
-                    .collect();
-                country
-                    .filter(|c| !known.is_empty() && !known.contains(c))
-                    .and_then(|c| {
-                        flag(
-                            "NewCountry",
-                            *score,
-                            format!("Login from a new country ({c})"),
-                        )
-                    })
+                ("NewCountry", score, history::new_country(attempt, trusted))
             }
             Self::ImpossibleTravel {
                 score,
                 max_speed_kmh,
                 min_distance_km,
-            } => {
-                let previous = trusted
-                    .iter()
-                    .filter(|p| {
-                        p.location
-                            .as_ref()
-                            .is_some_and(|l| l.latitude.is_some() && l.longitude.is_some())
-                    })
-                    .max_by_key(|p| p.created_at);
-                if let (Some(current), Some(previous)) = (&attempt.location, previous) {
-                    let distance = previous
-                        .location
-                        .as_ref()
-                        .and_then(|l| l.distance_km(current));
-                    let seconds = attempt
-                        .created_at
-                        .saturating_sub(previous.created_at)
-                        .max(1) as f64;
-                    distance
-                        .filter(|d| {
-                            *d >= *min_distance_km && *d / (seconds / 3600.0) > *max_speed_kmh
-                        })
-                        .and_then(|d| {
-                            flag(
-                                "ImpossibleTravel",
-                                *score,
-                                format!(
-                                    "Impossible travel: {d:.0} km in {:.0} minutes",
-                                    seconds / 60.0
-                                ),
-                            )
-                        })
-                } else {
-                    None
-                }
-            }
+            } => (
+                "ImpossibleTravel",
+                score,
+                history::impossible_travel(attempt, trusted, *max_speed_kmh, *min_distance_km),
+            ),
             Self::FailedAttempts {
                 score,
                 threshold,
                 minutes,
-            } => {
-                let count = evidence
-                    .failures
-                    .iter()
-                    .filter(|p| {
-                        !p.successful
-                            && within(p, minutes)
-                            && p.user_type == attempt.user_type
-                            && ((attempt.user_id.is_some() && p.user_id == attempt.user_id)
-                                || (attempt.identifier.is_some()
-                                    && p.identifier == attempt.identifier))
-                    })
-                    .count();
-                (count >= *threshold)
-                    .then(|| {
-                        flag(
-                            "FailedAttempts",
-                            *score,
-                            format!("{count} failed login attempts in the last {minutes} minutes"),
-                        )
-                    })
-                    .flatten()
-            }
+            } => (
+                "FailedAttempts",
+                score,
+                failures::failed_attempts(attempt, evidence.failures, *threshold, *minutes),
+            ),
             Self::CredentialStuffing {
                 score,
                 threshold,
                 minutes,
-            } => {
-                let accounts: HashSet<_> = evidence
-                    .failures
-                    .iter()
-                    .filter(|p| {
-                        !p.successful && within(p, minutes) && p.context.ip == attempt.context.ip
-                    })
-                    .filter_map(|p| p.identifier.as_deref())
-                    .collect();
-                (accounts.len() >= *threshold).then(|| flag("CredentialStuffing", *score, format!("This IP address failed to log in to {} accounts in the last {minutes} minutes", accounts.len()))).flatten()
-            }
+            } => (
+                "CredentialStuffing",
+                score,
+                failures::credential_stuffing(attempt, evidence.failures, *threshold, *minutes),
+            ),
             Self::SuspiciousUserAgent(score) => {
-                let agent = attempt
-                    .context
-                    .user_agent
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_lowercase();
-                if agent.is_empty() {
-                    flag(
-                        "SuspiciousUserAgent",
-                        *score,
-                        "Login without a user agent".into(),
-                    )
-                } else {
-                    [
-                        "curl",
-                        "wget",
-                        "python-requests",
-                        "python-urllib",
-                        "go-http-client",
-                        "java/",
-                        "okhttp",
-                        "libwww-perl",
-                        "scrapy",
-                        "headlesschrome",
-                        "phantomjs",
-                        "selenium",
-                        "puppeteer",
-                        "playwright",
-                    ]
-                    .iter()
-                    .find(|p| agent.contains(**p))
-                    .and_then(|p| {
-                        flag(
-                            "SuspiciousUserAgent",
-                            *score,
-                            format!("Login from an automated client ({p})"),
-                        )
-                    })
-                }
+                ("SuspiciousUserAgent", score, client::user_agent(attempt))
             }
             Self::Country {
                 score,
                 allowed,
                 blocked,
-            } => country
-                .filter(|c| {
-                    blocked.iter().any(|b| b.eq_ignore_ascii_case(c))
-                        || (!allowed.is_empty()
-                            && !allowed.iter().any(|a| a.eq_ignore_ascii_case(c)))
-                })
-                .and_then(|c| {
-                    flag(
-                        "Country",
-                        *score,
-                        format!("Login from a country that is not allowed ({c})"),
-                    )
-                }),
-            Self::MultipleCountries { score, minutes } => country
-                .filter(|c| {
-                    trusted.iter().any(|p| {
-                        within(p, minutes) && p.location.as_ref().is_some_and(|l| l.country != *c)
-                    })
-                })
-                .and_then(|_| {
-                    flag(
-                        "MultipleCountries",
-                        *score,
-                        format!("Logins from multiple countries in the last {minutes} minutes"),
-                    )
-                }),
+            } => ("Country", score, client::country(attempt, allowed, blocked)),
+            Self::MultipleCountries { score, minutes } => (
+                "MultipleCountries",
+                score,
+                history::multiple_countries(attempt, trusted, *minutes),
+            ),
             Self::UnusualTime {
                 score,
                 minimum_logins,
                 tolerance_hours,
                 timezone,
-            } => {
-                let zone = TimeZone::get(timezone)?;
-                let hour = Timestamp::from_second(attempt.created_at)?
-                    .to_zoned_datetime(zone.clone())
-                    .hour();
-                let mut previous = trusted.clone();
-                previous.sort_by_key(|p| std::cmp::Reverse(p.created_at));
-                previous.truncate(100);
-                let mut familiar = false;
-                for prior in &previous {
-                    let difference = (Timestamp::from_second(prior.created_at)?
-                        .to_zoned_datetime(zone.clone())
-                        .hour()
-                        - hour)
-                        .unsigned_abs();
-                    if difference.min(24 - difference) <= *tolerance_hours {
-                        familiar = true;
-                    }
-                }
-                (previous.len() >= *minimum_logins && !familiar)
-                    .then(|| {
-                        flag(
-                            "UnusualTime",
-                            *score,
-                            format!("Login at an unusual time ({hour}:00)"),
-                        )
-                    })
-                    .flatten()
-            }
+            } => (
+                "UnusualTime",
+                score,
+                history::unusual_time(
+                    attempt,
+                    trusted,
+                    *minimum_logins,
+                    *tolerance_hours,
+                    timezone,
+                )?,
+            ),
             Self::IpReputation {
                 score,
                 flag_tor,
                 minimum_abuse_score,
-            } => {
-                if *flag_tor && evidence.reputation.tor {
-                    flag("IpReputation", *score, "Login from a Tor exit node".into())
-                } else {
-                    evidence
-                        .reputation
-                        .abuse_score
-                        .filter(|s| *s >= *minimum_abuse_score)
-                        .and_then(|s| {
-                            flag(
-                                "IpReputation",
-                                *score,
-                                format!("Login from an IP address reported for abuse (score {s})"),
-                            )
-                        })
-                }
-            }
-            _ => None,
-        })
+            } => (
+                "IpReputation",
+                score,
+                client::reputation(evidence.reputation, *flag_tor, *minimum_abuse_score),
+            ),
+        };
+        Ok(reason.map(|reason| Reason {
+            check: check.into(),
+            score: *score,
+            reason,
+        }))
     }
 }
 
@@ -416,4 +241,10 @@ impl Check for Rule {
     ) -> Pin<Box<dyn Future<Output = laravel::Result<Option<Reason>>> + Send + 'a>> {
         Box::pin(async move { self.reason(attempt, evidence) })
     }
+}
+
+fn within(prior: &LoginAttempt, attempt: &LoginAttempt, minutes: u32) -> bool {
+    prior.id != attempt.id
+        && prior.created_at <= attempt.created_at
+        && prior.created_at >= attempt.created_at.saturating_sub(i64::from(minutes) * 60)
 }

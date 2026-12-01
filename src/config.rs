@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use laravel::config::Env;
 
-use crate::LoginAttempt;
 use crate::drivers::{Geolocation, ReputationDriver};
 use crate::policy::Policy;
+use crate::{Error, LoginAttempt};
 
 /// Native typed config section; override in the application's `with_config` callback.
 #[derive(Debug, Clone)]
@@ -38,13 +38,13 @@ impl Default for Config {
             enabled: true,
             policy: Policy::default(),
             policy_resolver: None,
-            properties: |_, _| Default::default(),
+            properties: |_, _| serde_json::Map::new(),
             geolocation: Geolocation::default(),
             reputation: ReputationDriver::default(),
             mailer: None,
             queue_connection: None,
             queue: None,
-            retention: Duration::from_secs(365 * 86_400),
+            retention: Duration::from_hours(8760),
         }
     }
 }
@@ -74,6 +74,9 @@ impl Config {
     }
 
     /// Validate settings at application startup, before authentication is used.
+    ///
+    /// # Errors
+    /// Returns a configuration error for invalid thresholds, retention or driver setup.
     pub fn validate(&self) -> Result<(), Error> {
         self.policy.validate()?;
         if self.retention.as_secs() == 0 || self.retention.as_secs() > i64::MAX as u64 {
@@ -83,21 +86,4 @@ impl Config {
         self.reputation.validate()?;
         Ok(())
     }
-}
-
-/// Configuration and integration failures; IO and framework errors retain their types.
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    /// Thresholds must be ordered. Zero is supported, matching PHP.
-    #[error("risk thresholds must satisfy medium < high")]
-    InvalidThresholds,
-    /// Retention must fit the stored second range.
-    #[error("retention must be between one second and i64::MAX seconds")]
-    InvalidRetention,
-    /// Missing browser-cookie middleware on a monitored route.
-    #[error("add DeviceCookie inside the web middleware group, or select UserAgentFingerprinter")]
-    MissingDeviceMiddleware,
-    /// Invalid driver setup.
-    #[error("{0}")]
-    InvalidDriver(String),
 }

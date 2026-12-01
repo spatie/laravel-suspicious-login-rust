@@ -3,14 +3,17 @@ title: Installation
 weight: 3
 ---
 
-Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Publication is disabled.
+- Requires Rust 1.99 or newer and `laravel-rust =0.1.0`.
+- Install from Git. Publication to crates.io is disabled.
 
 ```toml
 [dependencies]
 spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", default-features = false, features = ["mysql"] }
 ```
 
-Pin a reviewed revision. Select `sqlite` (the default), `mysql` or `postgres` to match the application. Native model connections determine storage; the default model uses the application's default database. History queries use the write connection to avoid replica lag changing assessments.
+- Pin a reviewed revision. Select `sqlite` (the default), `mysql` or `postgres` to match the application.
+- Native model connections determine storage; the default model uses the application's default database.
+- History queries use the write connection to avoid replica lag changing assessments.
 
 ## Provider and migration
 
@@ -25,7 +28,9 @@ let app = laravel::Application::configure()
 # let _ = app;
 ```
 
-The provider sets typed environment defaults, registers a lazy singleton and validates configuration during boot. Application config overrides run after package defaults. It never creates tables or chooses account providers or routes.
+- The provider sets typed environment defaults, registers a lazy singleton and validates configuration during boot.
+- Application config overrides run after package defaults.
+- The provider never creates tables or chooses account providers or routes.
 
 Add an application-owned migration:
 
@@ -37,14 +42,19 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 ```
 
-Register this with normal application migration discovery. It creates `suspicious_login_attempts` with account identifiers, success/blocked flags, indexed `observed_at` Unix seconds and the serialized observation in `data`. A custom model can use `migrate_table(tx, "custom_table")` on its selected connection. No migration executes on provider boot.
+- Register this with normal application migration discovery. It creates `suspicious_login_attempts` with account identifiers, success/blocked flags, indexed `observed_at` Unix seconds and the serialized observation in `data`.
+- A custom model can use `migrate_table(tx, "custom_table")` on its selected connection. No migration executes on provider boot.
 
-`DeviceCookie` must run inside `EncryptCookies`. Never exempt `suspicious_login_device` from encryption. Configure an application key. The cookie is HttpOnly, SameSite=Lax, secure for HTTPS requests, and lasts 365 days. A stolen cookie is not proof of identity; a cleared cookie looks like a new device. The stateless `UserAgentFingerprinter` does not need this middleware.
+- `DeviceCookie` must run inside `EncryptCookies`. Never exempt `suspicious_login_device` from encryption. Configure an application key.
+- The cookie is HttpOnly, SameSite=Lax, secure for HTTPS requests, and lasts 365 days. A stolen cookie is not proof of identity; a cleared cookie looks like a new device.
+- The stateless `UserAgentFingerprinter` does not need this middleware.
 
-Restrict framework trusted proxies to known networks. The package uses `Request::ip()` and never parses forwarded addresses itself. Enable Cloudflare location headers only when your edge removes untrusted incoming headers and supplies its own.
+- Restrict framework trusted proxies to known networks. The package uses `Request::ip()` and never parses forwarded addresses itself.
+- Enable Cloudflare location headers only when your edge removes untrusted incoming headers and supplies its own.
 
 ## Updating an earlier checkout
 
+- Replace matches on `Error::InvalidDriver(String)` with `UnknownLocationDriver`, `UnknownReputationSource`, `MissingAbuseIpDbKey` or `MaxMindDatabase { path, source }`.
 - Change the Cargo dependency name from `spatie-suspicious-login` to `spatie-laravel-suspicious-login` and regenerate the lockfile. Imports remain `spatie_suspicious_login`.
 - Replace provider instances such as `SuspiciousLogin::default()` with `service_provider()`. Put configuration in the application's `with_config` callback.
 - Replace the old table before using the new schema, or write an application data migration. The old `created_at`/`trusted` layout and serialized reason enum are not read by the new model. Back up history before migrating; the package never drops or converts it automatically.

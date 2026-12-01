@@ -8,6 +8,7 @@ use crate::{
 
 /// Native package provider with environment-backed typed config and a lazy monitor singleton.
 /// The application owns account providers, routes, middleware and migration execution.
+#[must_use]
 pub fn service_provider() -> impl ServiceProvider {
     service_provider_with::<AttemptRecord, CookieFingerprinter, SuspiciousLoginMail>(
         CookieFingerprinter,
@@ -16,6 +17,7 @@ pub fn service_provider() -> impl ServiceProvider {
 
 /// Select native model, fingerprint and mailable types. Native application container bindings
 /// can override the monitor; all package config defaults run before application overrides.
+#[must_use]
 pub fn service_provider_with<M: AttemptModel, F: Fingerprinter, W: WarningMail>(
     fingerprinter: F,
 ) -> impl ServiceProvider {

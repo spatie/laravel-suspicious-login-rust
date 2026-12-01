@@ -31,6 +31,9 @@ pub struct SuspiciousLogin<M = AttemptRecord, F = CookieFingerprinter, W = Suspi
 
 impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W> {
     /// Construct with the final native config section and selected fingerprint strategy.
+    ///
+    /// # Errors
+    /// Returns a configuration error for invalid thresholds, retention or driver setup.
     pub fn new(config: Config, fingerprinter: F) -> Result<Self, Error> {
         config.validate()?;
         Ok(Self {
@@ -43,6 +46,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
     /// Authenticate credentials, including remember-me, then record the outcome.
     /// Only validation rejection is recorded as failed credentials. Store/mail failures propagate
     /// without being retried or mislabeled. Blocking policies log out before returning an error.
+    ///
+    /// # Errors
+    /// Propagates guard, fingerprint, recording and action failures, or the policy's block response.
     pub async fn attempt<U: LoginUser>(
         &self,
         auth: &Auth<U>,
@@ -74,6 +80,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
     }
 
     /// Explicit verified social/passwordless login. Never accept an unverified input identity.
+    ///
+    /// # Errors
+    /// Propagates guard, fingerprint, recording and action failures, or the policy's block response.
     pub async fn login<U: LoginUser>(
         &self,
         auth: &Auth<U>,
@@ -112,6 +121,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
 
     /// Explicit recording independent of the automatic-helper enabled flag.
     /// This returns blocked status; outside a helper the caller must terminate a blocked session.
+    ///
+    /// # Errors
+    /// Propagates fingerprint, policy, lookup, storage, event and action failures.
     pub async fn record_success<U: LoginUser>(
         &self,
         user: &U,
@@ -168,6 +180,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
 
     /// Record rejected credentials without assessment, policy resolution, lookups or mail.
     /// Supply the known account when your authentication provider exposes it; never pass secrets.
+    ///
+    /// # Errors
+    /// Propagates fingerprint, serialization, storage and recorded-event failures.
     pub async fn record_failed<U: LoginUser>(
         &self,
         user: Option<&U>,
@@ -210,6 +225,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
 
     /// Assess without saving, events, actions or location lookups. Existing location is honored.
     /// A selected reputation check may perform its configured cached reputation lookup.
+    ///
+    /// # Errors
+    /// Propagates policy validation, history, reputation and check failures.
     pub async fn assess(&self, attempt: &mut LoginAttempt) -> laravel::Result<()> {
         let policy = self.policy(attempt)?;
         self.assess_using(attempt, &policy).await
@@ -261,6 +279,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
     }
 
     /// Queue a warning using the selected native mailable and its queue overrides.
+    ///
+    /// # Errors
+    /// Propagates native mail and queue failures.
     pub async fn notify(&self, attempt: &LoginAttempt, recipient: &str) -> laravel::Result<()> {
         let mailable = W::for_attempt(attempt.clone());
         let connection = mailable
@@ -286,6 +307,9 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
     }
 
     /// Read the selected native model's history for this account, oldest first.
+    ///
+    /// # Errors
+    /// Propagates account-key serialization, database and record-decoding failures.
     pub async fn attempts_for<U: Authenticatable>(
         &self,
         id: &U::Id,
@@ -304,13 +328,16 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
     }
 
     /// Prune the selected model with an inclusive retention cutoff. Schedule daily in the app.
+    ///
+    /// # Errors
+    /// Propagates database failures.
     pub async fn prune(&self) -> laravel::Result<u64> {
         M::attempts_query()
             .filter(
                 col("observed_at").le(laravel::now()
                     .timestamp()
                     .as_second()
-                    .saturating_sub(self.config.retention.as_secs() as i64)),
+                    .saturating_sub(i64::try_from(self.config.retention.as_secs())?)),
             )
             .delete()
             .await

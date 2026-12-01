@@ -70,6 +70,9 @@ pub struct LoginAttempt {
 
 impl LoginAttempt {
     /// Construct an unassessed record for explicit recording or standalone assessment.
+    ///
+    /// # Errors
+    /// Returns an error if the account key cannot be serialized.
     pub fn new<U: Authenticatable>(
         user: Option<&U>,
         successful: bool,
@@ -96,11 +99,13 @@ impl LoginAttempt {
     }
 
     /// Whether a suspicious-detected event and risk actions should run.
+    #[must_use]
     pub fn is_suspicious(&self) -> bool {
         matches!(self.risk_level, Some(RiskLevel::Medium | RiskLevel::High))
     }
 
     /// Read a nested application property using dot-separated object keys.
+    #[must_use]
     pub fn property(&self, path: &str) -> Option<&Value> {
         let mut keys = path.split('.');
         let mut value = self.properties.get(keys.next()?)?;

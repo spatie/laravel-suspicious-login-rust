@@ -25,7 +25,7 @@ fn attempt() -> LoginAttempt {
         risk_score: None,
         risk_level: None,
         reasons: vec![],
-        properties: Default::default(),
+        properties: serde_json::Map::new(),
         created_at: 1_800_014_400,
     }
 }
@@ -37,13 +37,13 @@ fn prior() -> LoginAttempt {
         ..attempt()
     }
 }
-fn location(country: &str, lat: f64, lon: f64) -> Option<Location> {
-    Some(Location {
+fn location(country: &str, lat: f64, lon: f64) -> Location {
+    Location {
         country: country.into(),
         city: None,
         latitude: Some(lat),
         longitude: Some(lon),
-    })
+    }
 }
 
 async fn flags(rule: Rule, attempt: &LoginAttempt, history: &[LoginAttempt]) -> bool {
@@ -69,11 +69,11 @@ async fn impossible_travel_respects_distance_error_and_speed() {
         (48.8566, 2.3522, 10, true),
     ] {
         let current = LoginAttempt {
-            location: location("BE", 51.2194, 4.4025),
+            location: Some(location("BE", 51.2194, 4.4025)),
             ..attempt()
         };
         let previous = LoginAttempt {
-            location: location("XX", latitude, longitude),
+            location: Some(location("XX", latitude, longitude)),
             created_at: current.created_at - minutes * 60,
             ..prior()
         };
@@ -219,11 +219,11 @@ async fn local_hours_are_circular_and_need_enough_history() {
 #[laravel::test]
 async fn country_checks_ignore_unknown_and_untrusted_history() {
     let current = LoginAttempt {
-        location: location("BE", 51.0, 4.0),
+        location: Some(location("BE", 51.0, 4.0)),
         ..attempt()
     };
     let other = LoginAttempt {
-        location: location("US", 40.0, -74.0),
+        location: Some(location("US", 40.0, -74.0)),
         ..prior()
     };
     for previous in [

@@ -33,14 +33,13 @@ impl WarningMail for SuspiciousLoginMail {
 impl Mailable for SuspiciousLoginMail {
     fn build(&self) -> laravel::Result<Message> {
         let attempt = &self.attempt;
-        let place = attempt
-            .location
-            .as_ref()
-            .map(|l| match &l.city {
+        let place = attempt.location.as_ref().map_or_else(
+            || "Unknown".into(),
+            |l| match &l.city {
                 Some(city) => format!("{city}, {}", l.country),
                 None => l.country.clone(),
-            })
-            .unwrap_or_else(|| "Unknown".into());
+            },
+        );
         let time = laravel::time::Timestamp::from_second(attempt.created_at)?;
         let reasons = attempt
             .reasons
@@ -49,7 +48,21 @@ impl Mailable for SuspiciousLoginMail {
             .collect::<Vec<_>>()
             .join("\n");
         // Plain text cannot interpret untrusted user-agent or custom-reason markup.
-        Ok(Message::new().subject(format!("Suspicious login to your {} account", laravel::config().app.name))
-            .text(format!("We noticed a suspicious login to your account.\nTime: {time}\nIP address: {}\nLocation: {place}\nDevice: {}\n{reasons}\nIf this wasn't you, change your password right away.", attempt.context.ip, attempt.context.user_agent.as_deref().unwrap_or("Unknown"))))
+        Ok(Message::new()
+            .subject(format!(
+                "Suspicious login to your {} account",
+                laravel::config().app.name
+            ))
+            .text(format!(
+                "We noticed a suspicious login to your account.\n\
+                 Time: {time}\n\
+                 IP address: {ip}\n\
+                 Location: {place}\n\
+                 Device: {device}\n\
+                 {reasons}\n\
+                 If this wasn't you, change your password right away.",
+                ip = attempt.context.ip,
+                device = attempt.context.user_agent.as_deref().unwrap_or("Unknown"),
+            )))
     }
 }
