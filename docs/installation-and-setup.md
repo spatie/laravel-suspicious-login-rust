@@ -4,14 +4,14 @@ weight: 3
 ---
 
 - Requires Rust 1.99 or newer and `laravel-rust =0.1.0`.
-- Install from Git. Publication to crates.io is disabled.
+- Install version 0.1.0 from crates.io.
 
 ```toml
 [dependencies]
-spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", default-features = false, features = ["mysql"] }
+spatie-laravel-suspicious-login = { version = "0.1.0", default-features = false, features = ["mysql"] }
 ```
 
-- Pin a reviewed revision. Select `sqlite` (the default), `mysql` or `postgres` to match the application.
+- Select `sqlite` (the default), `mysql` or `postgres` to match the application.
 - Native model connections determine storage; the default model uses the application's default database.
 - History queries use the write connection to avoid replica lag changing assessments.
 

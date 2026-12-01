@@ -81,5 +81,5 @@ cargo check --locked --lib --no-default-features --features postgres
 ```
 
 - `scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. It publishes nothing.
-- Registry packaging rewrites Git dependencies to crates.io, where package tools is not published; this check retains its pinned Git source.
+- Version 0.1.0 and package-tools 0.1.0 are published on crates.io; `cargo package --locked` can verify a registry archive too.
 - Keep README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.
