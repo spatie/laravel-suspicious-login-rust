@@ -2,6 +2,12 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.2.0
+
+- Make database drivers opt-in. Applications upgrading from 0.1 with SQLite must enable the existing `sqlite` feature or Laravel's `database-sqlite` feature.
+- Check driver-neutral, PostgreSQL-only and MySQL-only consumers in CI, without changing authentication, model, fingerprint or queued-mail customization.
+- Link Cargo documentation to the guides on spatie.be.
+
 ## Unreleased
 
 - Split detection rules and network drivers by topic without changing their import paths.

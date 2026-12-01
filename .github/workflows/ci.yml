@@ -40,6 +40,9 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
       - run: cargo test --locked --doc --all-features
       - run: cargo doc --locked --no-deps --all-features
+      - name: Check isolated consumer features
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-features.py
       - run: bash scripts/check-package
 
   msrv:

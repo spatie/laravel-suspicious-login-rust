@@ -1,13 +1,13 @@
 [package]
 name = "spatie-laravel-suspicious-login"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
 description = "Detect unusual logins and warn your users"
 license = "MIT"
 repository = "https://github.com/spatie/laravel-suspicious-login-rust"
-documentation = "https://docs.rs/spatie-laravel-suspicious-login"
+documentation = "https://spatie.be/docs/laravel-suspicious-login-rust/v1/introduction"
 readme = "README.md"
 keywords = ["spatie"]
 categories = ["development-tools"]
@@ -28,12 +28,13 @@ regex = "1"
 maxminddb = "0.27"
 
 [features]
-default = ["sqlite"]
+default = []
 sqlite = ["laravel/database-sqlite"]
 mysql = ["laravel/database-mysql"]
 postgres = ["laravel/database-postgres"]
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]

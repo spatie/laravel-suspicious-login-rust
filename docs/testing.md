@@ -47,6 +47,11 @@ cargo doc --locked --no-deps --all-features
 bash scripts/check-package
 ```
 
+Run `python3 scripts/check-features.py` to inspect a driver-neutral dependency graph and
+compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive SQLite and UI features without including
+this package's test-only SQLite dependency. These checks do not execute a database server.
+Laravel 0.1.0 requires at least one database driver to compile database support.
+
 - Set `RUSTDOCFLAGS` to `-D warnings` for documentation checks. In POSIX shells, prefix commands with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
 - Clippy enables `all` and `pedantic`. CI rejects warnings; the native async test-hook signature has one documented lint exception.
 
