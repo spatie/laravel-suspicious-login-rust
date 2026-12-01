@@ -88,5 +88,5 @@ cargo check --locked --lib --no-default-features --features postgres
 ```
 
 - `scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. It publishes nothing.
-- Version 0.1.0 and package-tools 0.1.0 are published on crates.io; `cargo package --locked --features sqlite` can verify a registry archive too.
+- The current package line is 0.1.1 and uses the published package-tools 0.1 API; `cargo package --locked --features sqlite` can verify a registry archive too.
 - Keep README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.

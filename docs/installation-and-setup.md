@@ -4,15 +4,15 @@ weight: 3
 ---
 
 - Requires Rust 1.99 or newer and `laravel-rust =0.1.0`.
-- Install version 0.2.0 from crates.io.
+- Install version 0.1.1 from crates.io.
 
 ```toml
 [dependencies]
-spatie-laravel-suspicious-login = { version = "0.2.0", features = ["mysql"] }
+spatie-laravel-suspicious-login = { version = "0.1.1", features = ["mysql"] }
 ```
 
 - No database driver is enabled by default. Select `sqlite`, `mysql` or `postgres` to match the application, or select the matching `database-*` feature directly on its Laravel dependency.
-- When upgrading from 0.1 with SQLite, add `features = ["sqlite"]`. The existing feature names, authentication entry points, model, fingerprint and queued-mail overrides are unchanged.
+- When upgrading from 0.1.0 to 0.1.1 with SQLite, add `features = ["sqlite"]`. This patch release changes default features. The existing feature names, authentication entry points, model, fingerprint and queued-mail overrides are unchanged.
 - Native model connections determine storage; the default model uses the application's default database.
 - History queries use the write connection to avoid replica lag changing assessments.
 
