@@ -16,6 +16,9 @@ include = ["/src/", "/tests/", "/scripts/", "/build.rs", "/docs/", "/README.md",
 [lib]
 name = "spatie_suspicious_login"
 
+[package.metadata.docs.rs]
+features = ["laravel/database-sqlite"]
+
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
 spatie-laravel-package-tools = "0.1.0"
