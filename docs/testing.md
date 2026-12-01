@@ -47,6 +47,13 @@ cargo doc --locked --no-deps --all-features
 bash scripts/check-package
 ```
 
+Run `python3 scripts/check-features.py` to inspect a driver-neutral dependency graph and
+compile isolated PostgreSQL-only and MySQL-only consumers. It rejects transitive SQLite and UI features without including
+this package's test-only SQLite dependency. These checks do not execute a database server.
+Laravel 0.1.0 requires at least one database driver to compile database support.
+docs.rs explicitly selects SQLite for its documentation build, without enabling a
+driver for consuming applications.
+
 - Set `RUSTDOCFLAGS` to `-D warnings` for documentation checks. In POSIX shells, prefix commands with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
 - Clippy enables `all` and `pedantic`. CI rejects warnings; the native async test-hook signature has one documented lint exception.
 
@@ -81,5 +88,5 @@ cargo check --locked --lib --no-default-features --features postgres
 ```
 
 - `scripts/check-package` builds an archive from Cargo's selected source files and runs its tests and doctests. It publishes nothing.
-- Version 0.1.0 and package-tools 0.1.0 are published on crates.io; `cargo package --locked` can verify a registry archive too.
+- The current package line is 0.1.1 and uses the published package-tools 0.1 API; `cargo package --locked --features sqlite` can verify a registry archive too.
 - Keep README rustdoc inclusion and recursive guide discovery in `build.rs` when adding guides.
