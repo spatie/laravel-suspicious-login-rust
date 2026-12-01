@@ -1460,6 +1460,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
+name = "ipnetwork"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2315,6 +2321,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
+name = "maxminddb"
+version = "0.27.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76371bd37ce742f8954daabd0fde7f1594ee43ac2200e20c003ba5c3d65e2192"
+dependencies = [
+ "ipnetwork",
+ "log",
+ "memchr",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3128,13 +3147,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-suspicious-login"
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f5a00d0986f79b9270a9269739f67baa942b23e1#f5a00d0986f79b9270a9269739f67baa942b23e1"
+dependencies = [
+ "laravel-rust",
+]
+
+[[package]]
+name = "spatie-laravel-suspicious-login"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "maxminddb",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "spatie-laravel-package-tools",
  "thiserror",
  "tokio",
  "uuid",

@@ -3,16 +3,31 @@ title: Installation
 weight: 3
 ---
 
-Requires Rust 1.99 or newer and the real `laravel-rust =0.1.0`. This crate is private and has `publish = false`.
+Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Publication is disabled.
 
 ```toml
 [dependencies]
-spatie-suspicious-login = { path = "../laravel-suspicious-login-rust", default-features = false, features = ["mysql"] }
+spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", default-features = false, features = ["mysql"] }
 ```
 
-Use `sqlite` for SQLite (the default) or `postgres` for PostgreSQL. The database is the application's default connection. Read history from its write connection to avoid replica lag changing familiarity decisions. Runtime tests use SQLite; other drivers must be tested in the application's environment.
+Pin a reviewed revision. Select `sqlite` (the default), `mysql` or `postgres` to match the application. Native model connections determine storage; the default model uses the application's default database. History queries use the write connection to avoid replica lag changing assessments.
 
-Add an application migration that forwards to the package's schema function:
+## Provider and migration
+
+```rust
+use spatie_suspicious_login::{DeviceCookie, service_provider};
+
+let app = laravel::Application::configure()
+    .with_providers(|providers| { providers.add(service_provider()); })
+    .with_middleware(|middleware, _| {
+        middleware.web(|web| { web.append(DeviceCookie); });
+    });
+# let _ = app;
+```
+
+The provider sets typed environment defaults, registers a lazy singleton and validates configuration during boot. Application config overrides run after package defaults. It never creates tables or chooses account providers or routes.
+
+Add an application-owned migration:
 
 ```rust
 use laravel::db::AnyTransaction;
@@ -22,8 +37,17 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 ```
 
-Register that migration using the application's usual migration discovery. It creates `suspicious_login_attempts`, with indexed user, identifier and timestamp columns and a JSON-text record. No existing history is imported or modified automatically. User IDs are JSON-encoded and scoped by Rust user type; renaming that type requires an explicit history migration.
+Register this with normal application migration discovery. It creates `suspicious_login_attempts` with account identifiers, success/blocked flags, indexed `observed_at` Unix seconds and the serialized observation in `data`. A custom model can use `migrate_table(tx, "custom_table")` on its selected connection. No migration executes on provider boot.
 
-Register `SuspiciousLogin` as a provider once and append `DeviceCookie` to the web middleware group. It must run inside `EncryptCookies`, not outside it. Do not exempt `suspicious_login_device` from encryption. Set the application key and configure secure cookies in production. The cookie is HttpOnly, SameSite=Lax, scoped using framework cookie settings, and lasts up to 400 days. Browser updates retain familiarity; clearing the cookie does not.
+`DeviceCookie` must run inside `EncryptCookies`. Never exempt `suspicious_login_device` from encryption. Configure an application key. The cookie is HttpOnly, SameSite=Lax, secure for HTTPS requests, and lasts 365 days. A stolen cookie is not proof of identity; a cleared cookie looks like a new device. The stateless `UserAgentFingerprinter` does not need this middleware.
 
-Configure trusted proxies on the framework, restricted to known proxy IPs/networks. The package uses `Request::ip()` and does not parse forwarded headers itself. Do not trust every proxy merely to accept a client-supplied IP. Neither IP nor browser context proves a user's identity.
+Restrict framework trusted proxies to known networks. The package uses `Request::ip()` and never parses forwarded addresses itself. Enable Cloudflare location headers only when your edge removes untrusted incoming headers and supplies its own.
+
+## Updating an earlier checkout
+
+- Change the Cargo dependency name from `spatie-suspicious-login` to `spatie-laravel-suspicious-login` and regenerate the lockfile. Imports remain `spatie_suspicious_login`.
+- Replace provider instances such as `SuspiciousLogin::default()` with `service_provider()`. Put configuration in the application's `with_config` callback.
+- Replace the old table before using the new schema, or write an application data migration. The old `created_at`/`trusted` layout and serialized reason enum are not read by the new model. Back up history before migrating; the package never drops or converts it automatically.
+- The explicit `trust` API is removed. Successful, unblocked observations establish familiarity. Blocked and failed attempts never do.
+- Warning actions now queue native mail. Configure a queue connection and worker for durable asynchronous delivery. A sync connection runs immediately.
+- Defaults now include location lookups. Set `SUSPICIOUS_LOGIN_GEOLOCATION=null` if sending IPs to ipinfo is not appropriate for your application.

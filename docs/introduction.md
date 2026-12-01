@@ -3,10 +3,10 @@ title: Introduction
 weight: 1
 ---
 
-Record login history and warn users when a successful login has unfamiliar browser or IP context. History, events and mail use the application's framework services.
+Record successful and rejected logins, score successful attempts and decide how to respond. Database models, the service provider, events, cached HTTP lookups and queued mail use framework services.
 
-The first successful login establishes a baseline. Later low-risk logins are trusted automatically. Medium/high logins remain untrusted until the application explicitly approves them with `trust`. Failed credentials never establish familiar context and never send warnings.
+The first successful login establishes device/IP context. Later successful, unblocked logins remain familiar even when they trigger warnings. Failed or blocked observations never establish familiarity. A low score does not prove that a login is safe.
 
-Framework 0.1.0 has no login event hook. Monitoring applies only when handlers call this package's auth methods; direct guard calls are not captured. No geolocation, country, impossible-travel or IP-reputation lookup is provided.
+Framework 0.1.0 has no authentication lifecycle hook. Each login handler must call this package's small login helper, which delegates to the real guard. Direct guard calls are not captured. Applications that already own authentication can call recording separately, but must end any session whose returned attempt is blocked.
 
-Continue with [installation](installation-and-setup.md) and [usage](usage.md).
+Continue with [installation](installation-and-setup.md), [usage](usage.md), [detection](detection.md) and [customization](customization.md).

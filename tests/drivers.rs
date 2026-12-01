@@ -1,0 +1,199 @@
+//! PHP DriversTest scenarios through the framework's HTTP and cache fakes.
+
+use laravel::{Application, http::client, time::ToSpan};
+use spatie_suspicious_login::drivers::{
+    Geolocation, LocationDriver, ReputationDriver, ReputationSource,
+};
+
+fn application() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .create()
+}
+
+#[laravel::test(app = application)]
+async fn ipinfo_uses_native_http_and_cache_with_expiry(app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "ipinfo.io/*",
+            serde_json::json!({"country":"be","city":"Antwerp","loc":"51.2194,4.4025"}),
+        )
+        .prevent_stray_requests();
+    let driver = Geolocation {
+        driver: LocationDriver::Ipinfo(Some("test-token".into())),
+        cache_ttl: 60,
+    };
+    for _ in 0..2 {
+        let location = driver
+            .locate("81.82.83.84".parse().unwrap(), None)
+            .await?
+            .unwrap();
+        assert_eq!(location.country, "BE");
+        assert_eq!(location.city.as_deref(), Some("Antwerp"));
+        assert_eq!(
+            (location.latitude, location.longitude),
+            (Some(51.2194), Some(4.4025))
+        );
+    }
+    http.assert_sent_count(1)
+        .assert_sent(|request| request.header("authorization") == Some("Bearer test-token"));
+    app.travel(61.seconds());
+    driver.locate("81.82.83.84".parse().unwrap(), None).await?;
+    http.assert_sent_count(2);
+    assert!(!format!("{driver:?}").contains("test-token"));
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn reserved_addresses_never_leave_the_application() -> laravel::Result<()> {
+    let http = client::fake().prevent_stray_requests();
+    let reputation = ReputationDriver {
+        source: ReputationSource::AbuseIpDb("test-secret".into()),
+        ..Default::default()
+    };
+    for address in [
+        "192.168.1.10",
+        "127.0.0.1",
+        "10.0.0.1",
+        "169.254.2.3",
+        "100.64.0.1",
+        "192.0.2.1",
+        "198.18.0.1",
+        "0.1.2.3",
+        "240.0.0.1",
+        "::1",
+        "::",
+        "fd00::1",
+        "fe80::1",
+        "2001:db8::1",
+        "2001:2::1",
+        "2002:c0a8:101::1",
+        "3fff::1",
+        "::ffff:127.0.0.1",
+    ] {
+        let ip = address.parse().unwrap();
+        assert!(
+            Geolocation::default().locate(ip, None).await?.is_none(),
+            "{address}"
+        );
+        assert_eq!(reputation.check(ip).await?, Default::default(), "{address}");
+    }
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn location_outages_produce_unknown_evidence() -> laravel::Result<()> {
+    let http = client::fake()
+        .with("ipinfo.io/81.82.83.84/*", client::response().status(429))
+        .with("ipinfo.io/5.6.7.8/*", client::failed_connection())
+        .with("ipinfo.io/9.8.7.6/*", serde_json::json!({"bogon":true}))
+        .prevent_stray_requests();
+    for address in ["81.82.83.84", "5.6.7.8", "9.8.7.6"] {
+        assert!(
+            Geolocation::default()
+                .locate(address.parse().unwrap(), None)
+                .await?
+                .is_none()
+        );
+    }
+    http.assert_sent_count(3);
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn tor_and_abuseipdb_return_cached_reputation() -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "https://example.test/tor",
+            client::response().body("# list\n81.82.83.84\n2001:4860:4860::8888\n"),
+        )
+        .with(
+            "api.abuseipdb.com/*",
+            serde_json::json!({"data":{"isTor":false,"abuseConfidenceScore":73}}),
+        )
+        .prevent_stray_requests();
+    let tor = ReputationDriver {
+        source: ReputationSource::Tor("https://example.test/tor".into()),
+        ..Default::default()
+    };
+    assert!(tor.check("81.82.83.84".parse().unwrap()).await?.tor);
+    assert!(!tor.check("5.6.7.8".parse().unwrap()).await?.tor);
+    let abuse = ReputationDriver {
+        source: ReputationSource::AbuseIpDb("test-key".into()),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            abuse.check("9.8.7.6".parse().unwrap()).await?.abuse_score,
+            Some(73)
+        );
+    }
+    http.assert_sent_count(2).assert_sent(|request| {
+        request.header("key") == Some("test-key") && request.url().contains("ipAddress=9.8.7.6")
+    });
+    assert!(!format!("{abuse:?}").contains("test-key"));
+    Ok(())
+}
+
+#[laravel::test]
+fn invalid_drivers_fail_with_actionable_configuration_errors() {
+    for driver in [
+        LocationDriver::Unknown("missing".into()),
+        LocationDriver::MaxMind("/does/not/exist.mmdb".into()),
+    ] {
+        assert!(
+            Geolocation {
+                driver,
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
+    }
+    for source in [
+        ReputationSource::Unknown("missing".into()),
+        ReputationSource::AbuseIpDb(String::new()),
+    ] {
+        assert!(
+            ReputationDriver {
+                source,
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
+    }
+}
+
+#[laravel::test(app = application)]
+async fn maxmind_decodes_known_coordinates_and_returns_none_for_missing_addresses()
+-> laravel::Result<()> {
+    let http = client::fake().prevent_stray_requests();
+    let driver = Geolocation {
+        driver: LocationDriver::MaxMind(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/GeoIP2-City-Test.mmdb"),
+        ),
+        ..Default::default()
+    };
+    driver.validate()?;
+    let location = driver
+        .locate("89.160.20.128".parse().unwrap(), None)
+        .await?
+        .unwrap();
+    assert_eq!(location.country, "SE");
+    assert_eq!(location.city.as_deref(), Some("Linköping"));
+    assert_eq!(
+        (location.latitude, location.longitude),
+        (Some(58.4167), Some(15.6167))
+    );
+    assert!(
+        driver
+            .locate("81.82.83.84".parse().unwrap(), None)
+            .await?
+            .is_none()
+    );
+    http.assert_nothing_sent();
+    Ok(())
+}

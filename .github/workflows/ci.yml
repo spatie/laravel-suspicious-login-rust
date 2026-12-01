@@ -14,6 +14,8 @@ concurrency:
 env:
   RUSTFLAGS: -D warnings
   RUSTDOCFLAGS: -D warnings
+  CARGO_NET_GIT_FETCH_WITH_CLI: true
+  GH_TOKEN: ${{ secrets.SPATIE_GITHUB_TOKEN }}
 
 jobs:
   test:
@@ -26,6 +28,9 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate Git when a token is configured
+        if: ${{ env.GH_TOKEN != '' }}
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -35,7 +40,7 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
       - run: cargo test --locked --doc --all-features
       - run: cargo doc --locked --no-deps --all-features
-      - run: cargo package --locked --allow-dirty
+      - run: bash scripts/check-package
 
   msrv:
     name: MSRV / 1.99.0
@@ -43,6 +48,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate Git when a token is configured
+        if: ${{ env.GH_TOKEN != '' }}
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.99.0
@@ -58,6 +66,9 @@ jobs:
         driver: [sqlite, mysql, postgres]
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate Git when a token is configured
+        if: ${{ env.GH_TOKEN != '' }}
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --locked --lib --no-default-features --features ${{ matrix.driver }}
@@ -68,6 +79,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate Git when a token is configured
+        if: ${{ env.GH_TOKEN != '' }}
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-audit --locked
