@@ -6,6 +6,7 @@ All notable changes to `spatie-laravel-suspicious-login` will be documented in t
 
 - Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.
 - Add lowest/latest Laravel Rust compatibility checks and refresh the yanked pin-project-lite lockfile dependency.
+- Keep the login test input compatible with Laravel Rust's validated request parsing.
 
 ## 0.1.1
 

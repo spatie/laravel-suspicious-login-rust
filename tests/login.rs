@@ -28,7 +28,7 @@ use spatie_suspicious_login::{
 use std::{future::Future, pin::Pin, sync::Arc};
 use support::User;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, laravel::validation::Validate)]
 struct Credentials {
     email: String,
     password: Password,
