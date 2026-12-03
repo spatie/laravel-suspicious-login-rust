@@ -3,12 +3,12 @@ title: Installation
 weight: 3
 ---
 
-- Requires Rust 1.99 or newer and `laravel-rust =0.1.0`.
-- Install version 0.1.1 from crates.io.
+- Requires Rust 1.99 or newer and `laravel-rust >=0.1.0, <1.0`.
+- Install version 0.1.2 from crates.io.
 
 ```toml
 [dependencies]
-spatie-laravel-suspicious-login = { version = "0.1.1", features = ["mysql"] }
+spatie-laravel-suspicious-login = { version = "0.1.2", features = ["mysql"] }
 ```
 
 - No database driver is enabled by default. Select `sqlite`, `mysql` or `postgres` to match the application, or select the matching `database-*` feature directly on its Laravel dependency.

@@ -1,6 +1,6 @@
 [package]
 name = "spatie-laravel-suspicious-login"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
@@ -20,8 +20,8 @@ name = "spatie_suspicious_login"
 features = ["laravel/database-sqlite"]
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
-spatie-laravel-package-tools = "0.1.0"
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database"] }
+spatie-laravel-package-tools = ">=0.1.0, <1.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -37,7 +37,7 @@ mysql = ["laravel/database-mysql"]
 postgres = ["laravel/database-postgres"]
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]

@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as temporary:
             '[package]\nname = "feature-check"\nversion = "0.0.0"\nedition = "2024"\n'
             '[dependencies]\n'
             f'{package["package"]["name"]} = {{ path = {json.dumps(str(root))} }}\n'
-            'laravel = { package = "laravel-rust", version = "=0.1.0", '
+            'laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", '
             f'default-features = false{driver} }}\n'
         )
         metadata = json.loads(subprocess.check_output(
