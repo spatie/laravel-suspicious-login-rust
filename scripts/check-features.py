@@ -22,8 +22,9 @@ with tempfile.TemporaryDirectory() as temporary:
             'laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", '
             f'default-features = false{driver} }}\n'
         )
+        subprocess.run(["cargo", "update"], cwd=consumer, check=True)
         metadata = json.loads(subprocess.check_output(
-            ["cargo", "metadata", "--format-version", "1"], cwd=consumer
+            ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=consumer
         ))
         framework = next(p for p in metadata["packages"] if p["name"] == "laravel-rust")
         features = set(next(n for n in metadata["resolve"]["nodes"]
