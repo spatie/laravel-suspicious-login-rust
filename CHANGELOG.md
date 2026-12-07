@@ -2,6 +2,10 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.3 - 2026-12-07
+
+- Require serde_json 1.0.157 or later to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## 0.1.2 - Unreleased
 
 - Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.
