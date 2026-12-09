@@ -3,12 +3,12 @@ title: Installation
 weight: 3
 ---
 
-- Requires Rust 1.99 or newer and `laravel-rust >=0.1.0, <1.0`.
-- Install version 0.1.2 from crates.io.
+- Requires Rust 1.99 or newer and `laravel-rust >=0.3.0, <1.0`.
+- Install version 0.1.4 from crates.io. Applications on Laravel Rust 0.1 or 0.2 can keep using 0.1.3.
 
 ```toml
 [dependencies]
-spatie-laravel-suspicious-login = { version = "0.1.2", features = ["mysql"] }
+spatie-laravel-suspicious-login = { version = "0.1.4", features = ["mysql"] }
 ```
 
 - No database driver is enabled by default. Select `sqlite`, `mysql` or `postgres` to match the application, or select the matching `database-*` feature directly on its Laravel dependency.
@@ -36,9 +36,9 @@ let app = laravel::Application::configure()
 Add an application-owned migration:
 
 ```rust
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     spatie_suspicious_login::migrate(tx).await
 }
 ```
