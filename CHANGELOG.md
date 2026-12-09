@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.4 - 2026-12-09
+
+- Support Laravel Rust 0.3 and require its unified database transaction type in application migrations.
+- Update yanked lockfile dependencies.
+
 ## 0.1.3 - 2026-12-07
 
 - Require serde_json 1.0.157 or later to address RUSTSEC-2026-0649 and RUSTSEC-2026-0650.

@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - laravel: '0.1.0'
-            package-tools: '0.1.0'
+          - laravel: '0.3.0'
+            package-tools: '0.1.8'
           - laravel: latest
             package-tools: latest
     steps:

@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use laravel::db::{AnyTransaction, Builder, col};
+use laravel::db::{Builder, Transaction, col};
 use laravel::model::{Model, model};
 
 use crate::LoginAttempt;
@@ -81,7 +81,7 @@ impl AttemptModel for AttemptRecord {
 ///
 /// # Errors
 /// Propagates schema creation failures, including an existing table.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     migrate_table(tx, "suspicious_login_attempts").await
 }
 
@@ -90,7 +90,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 ///
 /// # Errors
 /// Propagates schema creation failures, including an existing table.
-pub async fn migrate_table(tx: &mut AnyTransaction<'_>, table: &str) -> laravel::Result<()> {
+pub async fn migrate_table(tx: &mut Transaction<'_>, table: &str) -> laravel::Result<()> {
     tx.schema()
         .create(table, |table| {
             table.string("id").primary();
