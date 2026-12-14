@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.5 - 2026-12-14
+
+- Update sha2 to 0.11.3 and preserve existing lowercase SHA-256 device fingerprints.
+- Update maxminddb to 0.33.0 and check IPv4 and IPv6 lookups against the bundled GeoIP2 fixture.
+
 ## 0.1.4 - 2026-12-09
 
 - Support Laravel Rust 0.3 and require its unified database transaction type in application migrations.

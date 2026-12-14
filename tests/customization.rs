@@ -195,6 +195,12 @@ async fn selected_native_model_fingerprinter_and_mailable_drive_the_whole_flow(
         attempts.iter().map(|a| a.risk_score).collect::<Vec<_>>(),
         [Some(0), Some(0), Some(65)]
     );
+    for attempt in &attempts[..2] {
+        assert_eq!(
+            attempt.context.device_fingerprint,
+            "9c07ed1c5206bd04eb8468c8441a7ac4daa8a1d473be69320c5e7d1f361783e8"
+        );
+    }
     assert_eq!(attempts[0].location.as_ref().unwrap().country, "BE");
     assert!(
         attempts[1].location.is_none(),
@@ -211,6 +217,28 @@ async fn selected_native_model_fingerprinter_and_mailable_drive_the_whole_flow(
     assert_eq!(monitor.prune().await?, 3);
     assert_eq!(SecurityAttempt::query().count().await?, 0);
     http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn absent_user_agent_preserves_the_empty_sha256_fingerprint(
+    app: Application,
+) -> laravel::Result<()> {
+    let http = client::fake().prevent_stray_requests();
+    let mail = mail::fake();
+    app.post("/login").await.assert_ok();
+    let attempts = app
+        .resolve::<Monitor>()
+        .await
+        .attempts_for::<User>(&1)
+        .await?;
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(
+        attempts[0].context.device_fingerprint,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    http.assert_nothing_sent();
+    mail.assert_nothing_sent();
     Ok(())
 }
 

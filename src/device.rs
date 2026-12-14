@@ -76,7 +76,7 @@ impl Fingerprinter for UserAgentFingerprinter {
     fn fingerprint(&self, request: &Request) -> laravel::Result<String> {
         let versions = regex::Regex::new(r"\d+([._]\d+)+")?;
         let agent = versions.replace_all(request.header("user-agent").unwrap_or_default(), "");
-        Ok(format!("{:x}", Sha256::digest(agent.as_bytes())))
+        Ok(hex::encode(Sha256::digest(agent.as_bytes())))
     }
 }
 
@@ -97,7 +97,7 @@ impl Middleware for DeviceCookie {
             .filter(|id| id.get_version_num() == 4)
             .unwrap_or_else(Uuid::new_v4);
         let value = id.to_string();
-        let fingerprint = format!("{:x}", Sha256::digest(value.as_bytes()));
+        let fingerprint = hex::encode(Sha256::digest(value.as_bytes()));
         let secure = request.is_secure();
         request.extensions_mut().insert(Device(fingerprint));
         let response = next.run(request).await;
