@@ -480,6 +480,41 @@ async fn standalone_assessment_has_no_persistence_events_actions_or_location_req
 }
 
 #[laravel::test(app = application)]
+async fn cookie_fingerprint_preserves_the_stored_lowercase_sha256(
+    app: Application,
+) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let cookie = "00112233-4455-4677-8899-aabbccddeeff";
+    for _ in 0..2 {
+        let response = attempt(
+            &app,
+            Some(cookie),
+            [81, 82, 83, 84],
+            "reader@example.test",
+            "secret-password",
+        )
+        .await;
+        response.assert_ok();
+        assert_eq!(
+            response.cookie("suspicious_login_device").as_deref(),
+            Some(cookie)
+        );
+        app.travel(1.seconds());
+    }
+    let attempts = records().await?;
+    assert_eq!(attempts.len(), 2);
+    for attempt in &attempts {
+        assert_eq!(
+            attempt.context.device_fingerprint,
+            "18a9ef1aae7e35545addbece5cc6b061e2a8ac4c299e9311235bef392addc124"
+        );
+    }
+    assert_eq!(attempts[1].risk_score, Some(0));
+    mail.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = application)]
 async fn cookie_encryption_updates_tampering_and_remember_restoration(
     app: Application,
 ) -> laravel::Result<()> {

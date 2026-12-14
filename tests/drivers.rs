@@ -235,6 +235,18 @@ async fn maxmind_decodes_known_coordinates_and_returns_none_for_missing_addresse
             .await?
             .is_none()
     );
+    let ipv6 = driver
+        .locate("2001:218::".parse().unwrap(), None)
+        .await?
+        .unwrap();
+    assert_eq!(ipv6.country, "JP");
+    assert_eq!(ipv6.city, None);
+    assert!(
+        driver
+            .locate("2c0f:ff00::1".parse().unwrap(), None)
+            .await?
+            .is_none()
+    );
     http.assert_nothing_sent();
     Ok(())
 }
