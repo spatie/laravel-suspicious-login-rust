@@ -21,7 +21,7 @@ pub fn service_provider() -> impl ServiceProvider {
 pub fn service_provider_with<M: AttemptModel, F: Fingerprinter, W: WarningMail>(
     fingerprinter: F,
 ) -> impl ServiceProvider {
-    Package::new("suspicious-login")
+    Package::<Config>::new("suspicious-login")
         .config(|config, env| {
             config.set(Config::from_env(env));
         })
