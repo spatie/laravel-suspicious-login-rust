@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.7 - 2026-12-18
+
+- Require Package Tools 0.1.10 and identify this package by its `Config` type so Laravel Rust 0.4 retains it when nested alongside other packages.
+- Keep the existing `service_provider()` and `service_provider_with()` signatures.
+
 ## 0.1.6 - 2026-12-16
 
 - Update maxminddb to 0.34 with stricter database decoding and verification.
