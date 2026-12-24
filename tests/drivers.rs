@@ -89,6 +89,101 @@ async fn reserved_addresses_never_leave_the_application() -> laravel::Result<()>
 }
 
 #[laravel::test(app = application)]
+async fn maxmind_reuses_validated_and_lazily_loaded_databases_across_uncached_ips()
+-> laravel::Result<()> {
+    for validate_first in [true, false] {
+        let file = tempfile::NamedTempFile::new()?;
+        let bytes = include_bytes!("fixtures/GeoIP2-City-Test.mmdb");
+        std::fs::write(file.path(), bytes)?;
+        let modified = file.as_file().metadata()?.modified()?;
+        let driver = Geolocation {
+            driver: LocationDriver::MaxMind(file.path().to_owned()),
+            ..Default::default()
+        };
+        if validate_first {
+            driver.validate()?;
+        } else {
+            assert_eq!(
+                driver
+                    .locate("89.160.20.128".parse()?, None)
+                    .await?
+                    .unwrap()
+                    .country,
+                "SE"
+            );
+        }
+
+        // Keep the file's identity unchanged so only a redundant read sees corrupt bytes.
+        std::fs::write(file.path(), vec![0; bytes.len()])?;
+        file.as_file().set_modified(modified)?;
+        let cloned = driver.clone();
+        let independent = Geolocation {
+            driver: LocationDriver::MaxMind(file.path().to_owned()),
+            cache_ttl: 60,
+        };
+        let (sweden, japan) = laravel::task::try_join!(
+            cloned.locate("89.160.20.129".parse()?, None),
+            independent.locate("2001:218::".parse()?, None),
+        )?;
+        assert_eq!(sweden.unwrap().country, "SE");
+        assert_eq!(japan.unwrap().country, "JP");
+        laravel::cache::flush().await?;
+    }
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn maxmind_reloads_changed_databases_and_retries_failed_loads() -> laravel::Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let bytes = include_bytes!("fixtures/GeoIP2-City-Test.mmdb");
+    std::fs::write(file.path(), bytes)?;
+    let modified = file.as_file().metadata()?.modified()?;
+    let driver = Geolocation {
+        driver: LocationDriver::MaxMind(file.path().to_owned()),
+        ..Default::default()
+    };
+    driver.validate()?;
+
+    let mut updated = bytes.to_vec();
+    let city = "Linköping".as_bytes();
+    let start = updated.windows(city.len()).position(|v| v == city).unwrap();
+    updated[start..start + city.len()].copy_from_slice(b"New City!!");
+    std::fs::write(file.path(), &updated)?;
+    file.as_file()
+        .set_modified(modified + std::time::Duration::from_secs(10))?;
+    assert_eq!(
+        driver
+            .locate("89.160.20.128".parse()?, None)
+            .await?
+            .unwrap()
+            .city
+            .as_deref(),
+        Some("New City!!")
+    );
+
+    std::fs::write(file.path(), b"invalid database")?;
+    // A length change must invalidate the reader even when the modification time matches.
+    file.as_file()
+        .set_modified(modified + std::time::Duration::from_secs(10))?;
+    assert!(matches!(
+        driver.validate(),
+        Err(Error::MaxMindDatabase { .. })
+    ));
+    assert!(driver.locate("89.160.20.129".parse()?, None).await.is_err());
+    std::fs::write(file.path(), bytes)?;
+    assert_eq!(
+        driver
+            .locate("89.160.20.129".parse()?, None)
+            .await?
+            .unwrap()
+            .city
+            .as_deref(),
+        Some("Linköping")
+    );
+    Ok(())
+}
+
+#[laravel::test(app = application)]
 async fn location_outages_produce_unknown_evidence() -> laravel::Result<()> {
     let http = client::fake()
         .with("ipinfo.io/81.82.83.84/*", client::response().status(429))

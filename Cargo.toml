@@ -39,6 +39,7 @@ postgres = ["laravel/database-postgres"]
 
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = ">=0.3.0, <1.0", default-features = false, features = ["database-sqlite"] }
+tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
