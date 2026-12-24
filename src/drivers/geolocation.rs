@@ -1,4 +1,13 @@
-use std::{fmt, future::Future, net::IpAddr, path::PathBuf, pin::Pin, sync::Arc};
+use std::{
+    collections::HashMap,
+    fmt,
+    future::Future,
+    net::IpAddr,
+    path::{Path, PathBuf},
+    pin::Pin,
+    sync::{Arc, LazyLock, Mutex},
+    time::SystemTime,
+};
 
 use laravel::{
     cache,
@@ -145,11 +154,9 @@ impl Geolocation {
                 return Err(Error::UnknownLocationDriver(name.clone()));
             }
             LocationDriver::MaxMind(path) => {
-                maxminddb::Reader::open_readfile(path).map_err(|source| {
-                    Error::MaxMindDatabase {
-                        path: path.clone(),
-                        source,
-                    }
+                maxmind_reader(path).map_err(|source| Error::MaxMindDatabase {
+                    path: path.clone(),
+                    source,
                 })?;
             }
             _ => {}
@@ -191,7 +198,8 @@ impl Geolocation {
             LocationDriver::Cloudflare => Ok(request.and_then(cloudflare_location)),
             LocationDriver::Ipinfo(token) => ipinfo_location(ip, token.as_deref()).await,
             LocationDriver::MaxMind(path) => {
-                let reader = maxminddb::Reader::open_readfile(path)?;
+                let path = path.clone();
+                let reader = laravel::task::spawn_blocking(move || maxmind_reader(&path)).await??;
                 let Some(city) = reader.lookup(ip)?.decode::<maxminddb::geoip2::City>()? else {
                     return Ok(None);
                 };
@@ -206,6 +214,43 @@ impl Geolocation {
             LocationDriver::Unknown(name) => Err(Error::UnknownLocationDriver(name.clone()).into()),
         }
     }
+}
+
+struct MaxMindDatabase {
+    reader: Arc<maxminddb::Reader<Vec<u8>>>,
+    modified: SystemTime,
+    len: u64,
+}
+
+fn maxmind_reader(
+    path: &Path,
+) -> Result<Arc<maxminddb::Reader<Vec<u8>>>, maxminddb::MaxMindDbError> {
+    // Keep public configuration structs unchanged while sharing readers across clones and instances.
+    static READERS: LazyLock<Mutex<HashMap<PathBuf, MaxMindDatabase>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    let mut readers = READERS
+        .lock()
+        .map_err(|_| std::io::Error::other("MaxMind reader cache lock poisoned"))?;
+    let metadata = std::fs::metadata(path)?;
+    let modified = metadata.modified()?;
+    if let Some(database) = readers.get(path)
+        && database.modified == modified
+        && database.len == metadata.len()
+    {
+        return Ok(Arc::clone(&database.reader));
+    }
+
+    let reader = Arc::new(maxminddb::Reader::open_readfile(path)?);
+    readers.insert(
+        path.to_owned(),
+        MaxMindDatabase {
+            reader: Arc::clone(&reader),
+            modified,
+            len: metadata.len(),
+        },
+    );
+    Ok(reader)
 }
 
 fn cloudflare_location(request: &Request) -> Option<Location> {

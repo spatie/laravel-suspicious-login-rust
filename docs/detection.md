@@ -52,10 +52,14 @@ Additional rules support:
 
 - `Geolocation::default()` uses ipinfo without a token, caching public IP locations for seven days. A token is optional. HTTPS lookup timeout is two seconds.
 - Cloudflare reads `CF-IPCountry`, city and coordinate headers. `XX` means unknown. Request-specific headers are not cached. Enable only behind a proxy that supplies trusted headers.
-- MaxMind reads the selected local City database. Startup fails with its path when the database is missing or invalid.
+- MaxMind shares one in-memory reader per database path across configurations in the process. Startup validation loads the reader and fails with its path when the database is missing or invalid.
 - Null drivers skip lookups and cached evidence. Application implementations of `Locator` and `ReputationLookup` can supply custom backends.
 - Tor downloads and caches an exit list for an hour. AbuseIPDB uses the configured API key. Per-IP reputation defaults to a one-day cache.
 - Private/reserved addresses never reach external backends. Connection failures and non-success HTTP statuses yield unknown evidence; malformed successful JSON and configuration errors propagate.
+
+Without validation, the first uncached MaxMind lookup loads the reader. Uncached lookups check the file's modification time and size and reload changed databases on a blocking worker. Existing per-IP cache entries keep their configured lifetime.
+
+Replace MaxMind database files atomically to avoid reading a partial update, and change the modification time or size when updating them.
 
 - IP location is approximate. VPNs, shared networks and mobile address changes create false positives.
 - Unknown evidence is not a clean reputation result; low scores are not authentication guarantees.
