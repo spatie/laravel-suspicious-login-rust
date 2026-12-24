@@ -2,6 +2,11 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.8 - 2026-12-24
+
+- Reuse MaxMind database readers across uncached IP lookups without changing public configuration fields.
+- Load and reload databases on a blocking worker during lookups, and detect updates by modification time or file size.
+
 ## 0.1.7 - 2026-12-18
 
 - Require Package Tools 0.1.10 and identify this package by its `Config` type so Laravel Rust 0.4 retains it when nested alongside other packages.
