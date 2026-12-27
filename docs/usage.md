@@ -29,6 +29,14 @@ async fn authenticate<U: LoginUser>(
 - Passwords never enter observation or event payloads.
 - Direct guard calls, API/request guards and session/remember restoration are not observed automatically.
 
+On Laravel Rust 0.6 and later, the framework limits password attempts to five per minute by default. Throttled requests keep their `429` response and do not count as rejected passwords in the package's history.
+
+## Use framework two-factor authentication
+
+On Laravel Rust 0.6 and later, `monitor.attempt` preserves the framework's pending two-factor challenge. It does not record a successful login until authentication completes. Your application still provides the framework's `TwoFactor<User>` challenge handler. After a successful challenge, call `record_success` if you want to assess that login, and terminate the session if its returned observation is blocked.
+
+`monitor.login` signs in a verified identity directly, without asking for a second factor. For social or passwordless login that must require two-factor authentication, use the framework's `auth.login(&user).with_two_factor()` flow instead. Keep workspace enrollment requirements and other application-specific access rules in your application.
+
 ## Record an observation
 
 - `record_success(&user, &request, LoginOptions::default()).await?` assesses, persists and runs actions.

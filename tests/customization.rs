@@ -290,6 +290,7 @@ async fn custom_model_failure_queries_and_block_updates_use_its_connection(
             .await
             .assert_status(422);
     }
+    app.travel(1.minutes());
     let response = app
         .post("/login")
         .with_ip([81, 82, 83, 84])

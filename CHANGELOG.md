@@ -2,6 +2,13 @@
 
 All notable changes to `spatie-laravel-suspicious-login` will be documented in this file.
 
+## 0.1.9 - 2026-12-27
+
+- Verify Laravel Rust 0.6 and 0.7 while retaining 0.3 support.
+- Preserve framework throttle responses without recording them as rejected passwords.
+- Document how to use the framework's two-factor challenge with explicit risk recording.
+- Keep failed-login detection tests inside the history window and outside the framework's new one-minute login throttle.
+
 ## 0.1.8 - 2026-12-24
 
 - Reuse MaxMind database readers across uncached IP lookups without changing public configuration fields.
