@@ -143,6 +143,7 @@ async fn warning_only_logins_become_familiar(app: Application) -> laravel::Resul
             .await
             .assert_status(422);
     }
+    app.travel(1.minutes());
     let response = attempt(
         &app,
         None,
@@ -262,6 +263,25 @@ async fn failures_never_store_passwords_or_seed_trust_and_infrastructure_errors_
     .assert_internal_server_error();
     assert_eq!(records().await?.len(), 3);
     mail.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = application)]
+async fn only_rejected_passwords_are_recorded_when_login_is_throttled(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut rejected_passwords = 0;
+    for _ in 0..6 {
+        let response = attempt(&app, None, [81, 82, 83, 84], "reader@example.test", "wrong").await;
+        if response.status() == 429 {
+            response.assert_status(429);
+        } else {
+            response.assert_status(422);
+            rejected_passwords += 1;
+        }
+    }
+    assert!(rejected_passwords >= 5);
+    assert_eq!(records().await?.len(), rejected_passwords);
     Ok(())
 }
 

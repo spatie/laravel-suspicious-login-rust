@@ -71,7 +71,7 @@ impl<M: AttemptModel, F: Fingerprinter, W: WarningMail> SuspiciousLogin<M, F, W>
                 Ok(user)
             }
             Err(error) => {
-                if error.is::<InvalidInput>() {
+                if error.is::<InvalidInput>() && error.status() == 422 {
                     self.record_failed::<U>(None, request, options).await?;
                 }
                 Err(error)
